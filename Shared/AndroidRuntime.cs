@@ -286,6 +286,9 @@ internal static class AndroidShared
     // so the buttons here only show while one of the old menus is open.
     internal static bool HasNewMenu;
 
+    // Goes from the old menus to the touch menu's Menu Type page. Set by the touch menu.
+    internal static Action PickMenuType;
+
     // The combined touch menu is showing its Chat page (Hydra's copy only), so new messages don't need a pop-up.
     internal static bool ChatPageOpen;
 
@@ -450,17 +453,31 @@ internal static class TouchOverlay
 
     private static float Unit => Mathf.Max(48f, Screen.height / 12f);
 
+    // The buttons are a column down the left side, clear of the camera notch.
+    private static float Left => Mathf.Clamp(Screen.safeArea.x, 0f, Screen.width * 0.1f) + Unit * 0.15f;
+    private static float ColumnHeight => Unit * (AndroidShared.PickMenuType != null ? 4.2f : 3.1f);
+    private static bool Showing => !AndroidShared.HasNewMenu || AndroidShared.AnyMenuOpen;
+
+    // How far from the left a menu window can sit without covering the buttons.
+    internal static float LeftRoom => Left + Unit * 1.75f;
+
+    // `point` counts down from the top of the screen.
+    internal static bool Covers(Vector2 point)
+        => AndroidShared.IsOwner && Showing && buttonPlaced
+           && (dragging || new Rect(buttonRect.x, buttonRect.y, buttonRect.width, AndroidShared.AnyMenuOpen ? ColumnHeight : buttonRect.height).Contains(point));
+
     // Called from the plugin's own OnGUI (postfix), every IMGUI event.
     internal static void OnGUI()
     {
         if (!AndroidShared.IsOwner) return;
         try
         {
-            if (!AndroidShared.HasNewMenu || AndroidShared.AnyMenuOpen)
+            if (Showing)
             {
                 DrawMenuButton();
                 KeyboardBridge.DrawButton(Unit, buttonRect);
                 DrawAccountButton();
+                DrawTypeButton();
             }
             AccountPanel.Draw(Unit);
             DrawToast();
@@ -482,7 +499,7 @@ internal static class TouchOverlay
         float u = Unit;
         if (!buttonPlaced || buttonRect.width != u * 1.6f)
         {
-            buttonRect = new Rect(u * 0.15f, Screen.height * 0.30f, u * 1.6f, u * 0.9f);
+            buttonRect = new Rect(Left, Screen.height * 0.30f, u * 1.6f, u * 0.9f);
             buttonPlaced = true;
         }
 
@@ -501,7 +518,7 @@ internal static class TouchOverlay
                 {
                     buttonRect.position = e.mousePosition - dragOffset;
                     buttonRect.x = Mathf.Clamp(buttonRect.x, 0, Screen.width - buttonRect.width);
-                    buttonRect.y = Mathf.Clamp(buttonRect.y, 0, Screen.height - buttonRect.height);
+                    buttonRect.y = Mathf.Clamp(buttonRect.y, 0, Screen.height - (AndroidShared.AnyMenuOpen ? ColumnHeight : buttonRect.height));
                     e.Use();
                 }
             }
@@ -549,6 +566,21 @@ internal static class TouchOverlay
                 foreach (string name in AndroidShared.Menus.Keys) AndroidShared.SetOpen(name, false);
                 KeyboardBridge.Close();
             }
+        }
+        GUI.skin.button.fontSize = prevFont;
+    }
+
+    // The last one: back to the touch menu.
+    private static void DrawTypeButton()
+    {
+        if (AndroidShared.PickMenuType == null || !AndroidShared.AnyMenuOpen) return;
+        float u = Unit;
+        int prevFont = GUI.skin.button.fontSize;
+        GUI.skin.button.fontSize = (int)(u * 0.26f);
+        if (GUI.Button(new Rect(buttonRect.x, buttonRect.yMax + u * 2.4f, buttonRect.width, u * 0.9f), "Menu Type"))
+        {
+            KeyboardBridge.Close();
+            AndroidShared.PickMenuType();
         }
         GUI.skin.button.fontSize = prevFont;
     }

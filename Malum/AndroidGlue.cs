@@ -37,14 +37,22 @@ internal static class PluginGlue
     {
         Rect r = MenuUI._windowRect;
         float w = r.width * MenuUI.uiScale, h = r.height * MenuUI.uiScale;
-        r.x = Mathf.Clamp(r.x, 0, Mathf.Max(0, Screen.width - w));
+        float right = Mathf.Max(0, Screen.width - w);
+        r.x = Mathf.Clamp(r.x, Mathf.Min(TouchOverlay.LeftRoom, right), right);      // beside the buttons when there's room
         r.y = Mathf.Clamp(r.y, 0, Mathf.Max(0, Screen.height - h));
         MenuUI._windowRect = r;
     }
 
     // Phones have far more pixels per inch than a monitor: start MalumMenu larger so it fills most of the
     // screen height. Runs once and only raises the scale (your own Menu Scale setting above that is kept).
-    private static bool scaled;
+    private static bool scaled, wasOpen;
+
+    // Hydra's Switch button puts it where Hydra was, which can be partly off the screen.
+    internal static void Tick()
+    {
+        if (MenuUI.isGUIActive && !wasOpen) KeepOnScreen();
+        wasOpen = MenuUI.isGUIActive;
+    }
 
     internal static void AutoScaleOnce()
     {
@@ -63,6 +71,7 @@ internal static class MalumAndroid_Update
     {
         AndroidPatching.Tick();
         TouchOverlay.Tick();
+        PluginGlue.Tick();
     }
 }
 

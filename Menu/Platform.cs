@@ -16,6 +16,7 @@ namespace HydralumMobile;
 internal enum MenuType
 {
     Normal, Pill, SideTabs,
+    Pc = 3,                 // not drawn here: Hydra's and Malum's own windows, see OldMenus
     PillTabs = SideTabs,     // its first name, still in some settings files
 }
 
@@ -25,7 +26,7 @@ internal static class Platform
 
     private static ConfigEntry<float> size, textSize, floatX, floatY, pillX, pillY, stripX, stripY;
     private static ConfigEntry<string> theme;
-    private static ConfigEntry<MenuType> menuType;
+    private static ConfigEntry<MenuType> menuType, touchType;
     private static ConfigEntry<bool> rainbow, transparent, oldClear, rounded, oldPill, dtlsDone, offDone, highRefresh, turnedOnFps, otherSize;
     private static ConfigEntry<int> resolution, limitBefore, gameHeight;
     private static ConfigEntry<string> nameBefore;
@@ -51,6 +52,7 @@ internal static class Platform
         theme = config.Bind("Menu", "Theme", NoTheme, "This menu's color: #RRGGBB, grad:#RRGGBB,#RRGGBB or empty for green");
         rainbow = config.Bind("Menu", "Rainbow", false, "This menu's color goes through the rainbow");
         menuType = config.Bind("Menu", "Type", MenuType.SideTabs, "Which menu opens");
+        touchType = config.Bind("Menu", "TouchType", MenuType.SideTabs, "The menu to go back to from the PC Version (filled in by the menu)");
         rounded = config.Bind("Menu", "Rounded", true, "Round corners on every kind of menu");
         oldPill = config.Bind("Menu", "PillMenu", false, "Not used any more, see Type");
         if (oldPill.Value) { menuType.Value = MenuType.Pill; oldPill.Value = false; }
@@ -95,7 +97,17 @@ internal static class Platform
         return copy.ToArray();
     }
 
-    internal static MenuType Type { get => menuType.Value; set => menuType.Value = value; }
+    internal static MenuType Type
+    {
+        get => menuType.Value;
+        set
+        {
+            if (value == MenuType.Pc && !Pc) touchType.Value = menuType.Value;
+            menuType.Value = value;
+        }
+    }
+    internal static MenuType TouchType => touchType.Value == MenuType.Pc ? MenuType.SideTabs : touchType.Value;
+    internal static bool Pc => Type == MenuType.Pc;
     internal static bool Pill => Type == MenuType.Pill;
     internal static bool SideTabs => Type == MenuType.SideTabs;
     internal static bool Transparent { get => transparent.Value; set => transparent.Value = value; }

@@ -49,9 +49,10 @@ internal static class SettingsPages
         ("Normal Menu", MenuType.Normal, "Everything, in categories and tabs."),
         ("Pill Menu", MenuType.Pill, "Search bar only. You can drag it anywhere."),
         ("Side Tabs", MenuType.SideTabs, "Only the tabs. The Hydralum button opens and closes them."),
+        ("PC Version", MenuType.Pc, "The real Malum and Hydra menus. Their Menu Type button brings you back here."),
     };
 
-    private static readonly Page TypePage = new("Menu Type", p =>
+    internal static readonly Page TypePage = new("Menu Type", p =>
     {
         foreach (var (name, type, note) in MenuTypes) p.Option(name, () => Platform.Type == type, () => Platform.Type = type, note);
     });

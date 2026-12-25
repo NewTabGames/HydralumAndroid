@@ -24,14 +24,23 @@ internal static class PluginGlue
 
     private static Vector2 ClampOnScreen(Vector2 pos, Vector2 size)
     {
+        float right = Mathf.Max(0, Screen.width - size.x);
         return new Vector2(
-            Mathf.Clamp(pos.x, 0, Mathf.Max(0, Screen.width - size.x)),
+            Mathf.Clamp(pos.x, Mathf.Min(TouchOverlay.LeftRoom, right), right),      // beside the buttons when there's room
             Mathf.Clamp(pos.y, 0, Mathf.Max(0, Screen.height - size.y)));
     }
 
     // Phones have far more pixels per inch than a monitor: start Hydra larger. Runs once, and only raises
     // the scale (a scale you set yourself in Menu > UI Scale, up to Hydra's 2.0 limit, is kept).
-    private static bool scaled;
+    private static bool scaled, wasOpen;
+
+    // Malum's Switch button puts it where Malum was, which can be partly off the screen.
+    internal static void Tick()
+    {
+        bool open = AndroidShared.IsOpen("Hydra");
+        if (open && !wasOpen) MainUI.windowPosition = ClampOnScreen(MainUI.windowPosition, MainUI.WindowSize);
+        wasOpen = open;
+    }
 
     internal static void AutoScaleOnce()
     {
@@ -50,6 +59,7 @@ internal static class HydraAndroid_Update
     {
         AndroidPatching.Tick();
         TouchOverlay.Tick();
+        PluginGlue.Tick();
     }
 }
 

@@ -65,6 +65,9 @@ internal sealed class MenuWindow
     // While one of the old menus is open its own Close button is on screen instead.
     internal Func<bool> HideFloating;
 
+    // PC Version: the Hydralum button opens those instead of this window.
+    internal Action OpenPc;
+
     // The version this one has to be updated to, or null. While it's set, only the update screen shows.
     internal string UpdateTo;
     internal Action Download = () => Application.OpenURL(HydralumAndroidBrand.ReleasesUrl);
@@ -84,9 +87,20 @@ internal sealed class MenuWindow
     internal void Open()
     {
         if (IsOpen || UpdateTo != null) return;
+        if (Platform.Pc) { OpenPc?.Invoke(); return; }
         IsOpen = true;
         rebuild = true;
         if (Platform.Pill && string.IsNullOrEmpty(query)) AskSearch();
+    }
+
+    // Opens on a page of Settings > Menu.
+    internal void OpenAt(Page page)
+    {
+        if (Kit.Font == null || UpdateTo != null) return;
+        if (canvas == null || LayoutChanged()) BuildAll();      // now, because changing to another type forgets the open page
+        IsOpen = true;
+        Go("Settings", "Menu");
+        Push(page);
     }
 
     internal void Close()
@@ -105,6 +119,7 @@ internal sealed class MenuWindow
         if (Kit.Font == null && !FindFont()) return;
         if (canvas == null || LayoutChanged()) BuildAll();
         if (UpdateTo != null) { TickUpdate(); return; }
+        if (IsOpen && Platform.Pc) { Close(); OpenPc?.Invoke(); }       // it was just picked
 
         bool showButton = (!IsOpen || side) && (HideFloating == null || !HideFloating());
         if (floating.gameObject.activeSelf != showButton) floating.gameObject.SetActive(showButton);

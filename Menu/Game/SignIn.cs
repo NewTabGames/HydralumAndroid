@@ -41,6 +41,7 @@ internal static class SignIn
         Platform.Log.LogInfo($"Account: {status}{(open ? ", opening the sign-in window" : "")}");
         if (!open) return;
         MenuPlugin.Window.Close();
+        OldMenus.Close();
         Open(Refused ? "The game didn't accept your last sign-in. Sign in again and paste the new link." : "");
     }
 }

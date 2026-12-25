@@ -28,8 +28,9 @@ internal static class Smooth
         {
             bool malum = global::MalumMenu.MenuUI.isGUIActive, hydra = HydraMain.mainUI != null && HydraMain.mainUI.visible;
             Set(HydraMain.notifications, HydraMain.notifications.notifications.Count > 0);
-            Layout(HydraMain.mainUI, hydra || updateNeeded);
-            Layout(MalumRoot.menuUI, malum || updateNeeded);
+            Layout(HydraMain.mainUI, hydra || malum || updateNeeded);       // both, so switching between them is ready at once
+            Layout(MalumRoot.menuUI, malum || hydra || updateNeeded);
+            malum |= MalumRoot.menuKeepSubwindowsOpen.Value;                // the small windows stay without the big one
             Set(MalumRoot.doorsUI, malum || global::MalumMenu.DoorsUI._doorsToSpamClose.Count > 0 || global::MalumMenu.DoorsUI._doorsToSpamOpen.Count > 0);
 
             if (Time.unscaledTime < nextLook) return;

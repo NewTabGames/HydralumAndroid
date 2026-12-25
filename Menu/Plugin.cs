@@ -26,6 +26,8 @@ public class MenuPlugin : BasePlugin
 
         Window = new MenuWindow(MenuPages.All());
         Window.HideFloating = () => OldMenus.AnyOpen || SignIn.IsOpen;
+        Window.OpenPc = OldMenus.Open;
+        HydraShared.PickMenuType = MalumShared.PickMenuType = OldMenus.PickType;
         ScreenTools.Say = message => Window.Say(message);
         InputGuard.Install(new Harmony("com.newtabgames.hydralum.androidmenu"));
         AddComponent<MenuDriver>();
@@ -89,7 +91,7 @@ public class MenuDriver : MonoBehaviour
             {
                 started = true;
                 Platform.StartTheme();
-                global::MalumMenu.MalumMenu.menuKeepSubwindowsOpen.Value = false;     // its switch is gone, and Malum's small windows have pages here
+                if (!Platform.Pc) OldMenus.CloseSmall();
                 DtlsOnce();
                 OffOnce();
                 Log($"Screen: {Screen.width}x{Screen.height}, phone {Platform.DisplaySize.x}x{Platform.DisplaySize.y}, density {Platform.Dpi}");
@@ -124,10 +126,34 @@ public class MenuDriver : MonoBehaviour
     }
 }
 
-// The original Hydra and Malum windows. Nothing here opens them, but their keys still do on an emulator.
+// The original Hydra and Malum windows: PC Version in Menu Type. Their keys also open them on an emulator.
 internal static class OldMenus
 {
     internal static bool AnyOpen => HydraShared.IsOpen("Hydra") || HydraShared.IsOpen("Malum");
+
+    // The one that was used last. Their own Switch buttons go to the other.
+    internal static void Open() => HydraShared.SetOpen(global::MalumMenu.MenuUI.lastOpenedWasHydra ? "Hydra" : "Malum", true);
+
+    internal static void Close()
+    {
+        HydraShared.SetOpen("Hydra", false);
+        HydraShared.SetOpen("Malum", false);
+    }
+
+    // Malum can keep its small windows on the screen, but only the PC Version has the switch for that.
+    internal static void CloseSmall() => global::MalumMenu.MalumMenu.menuKeepSubwindowsOpen.Value = false;
+
+    // Their Menu Type button: back to the touch menu, on the page to pick another one.
+    internal static void PickType()
+    {
+        Close();
+        CloseSmall();
+        if (Platform.Pc) Platform.Type = Platform.TouchType;
+        MenuPlugin.Window.OpenAt(SettingsPages.TypePage);
+    }
+
+    // `point` counts down from the top of the screen.
+    internal static bool ButtonsCover(Vector2 point) => HydralumAndroid.Hydra.TouchOverlay.Covers(point) || HydralumAndroid.Malum.TouchOverlay.Covers(point);
 
     // Their size at the resolution the game started with
     private static float hydraSize, malumSize, hydraSet, malumSet, lastFactor = 1f;

@@ -38,12 +38,12 @@ internal static class InputGuard
     // `mousePosition` counts down from the top of the screen here; the menu counts up from the bottom.
     private static void OverMenu(Vector2 mousePosition, ref bool __result)
     {
-        if (!__result) __result = SignIn.IsOpen || MenuPlugin.Window.Covers(new Vector2(mousePosition.x, Screen.height - mousePosition.y));
+        if (!__result) __result = SignIn.IsOpen || OldMenus.ButtonsCover(mousePosition) || MenuPlugin.Window.Covers(new Vector2(mousePosition.x, Screen.height - mousePosition.y));
     }
 
     private static void OverMenuNow(ref bool __result)
     {
-        if (!__result) __result = SignIn.IsOpen || MenuPlugin.Window.Covers(Input.mousePosition);
+        if (!__result) __result = SignIn.IsOpen || OldMenus.ButtonsCover(new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y)) || MenuPlugin.Window.Covers(Input.mousePosition);
     }
 
     private static bool Blocked => Input.GetMouseButton(0) && MalumGuard.ShouldBlock();
