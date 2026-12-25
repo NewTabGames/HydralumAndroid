@@ -75,7 +75,7 @@ internal static class SettingsPages
     private static void Menu(PageBuilder p)
     {
         p.Heading("Saving");
-        p.Action("Save all settings", "Save", Save, "Keeps everything you switched on, in both Hydra and Malum.");
+        p.Action("Save all settings", "Save", Save);
 
         p.Heading("This menu");
         p.Link("Menu Type", TypePage, () => MenuTypes.First(t => t.type == Platform.Type).name, "In Pill Menu, search for \"Menu Type\" to change back.");
