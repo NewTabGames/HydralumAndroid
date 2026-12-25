@@ -99,6 +99,7 @@ internal sealed class MenuWindow
         if (Kit.Font == null || UpdateTo != null) return;
         if (canvas == null || LayoutChanged()) BuildAll();      // now, because changing to another type forgets the open page
         IsOpen = true;
+        panel.gameObject.SetActive(true);       // first, because text that isn't on the screen can't be measured to fit
         Go("Settings", "Menu");
         Push(page);
     }
