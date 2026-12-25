@@ -15,14 +15,15 @@ internal static class Theme
     private static readonly Color Normal = new Color(0x3F / 255f, 0xA7 / 255f, 0x7A / 255f);
     private const float MoveEvery = 0.04f;
 
-    private sealed class Item { internal Graphic On; internal float Down; internal bool Placed; }
+    private sealed class Item { internal Graphic On; internal float Down; internal bool Placed, Hidden; }
 
     private static readonly List<Item> items = new();
     private static string read;
     private static bool rainbow;
     private static Color[] colors = { Normal };
     private static float nextMove;
-    private static bool repaint;
+    private static bool repaint, look;
+    private static int cleanAt = 500;       // painting removes what's gone, but a still theme hardly ever paints
 
     internal static int Count => items.Count;
 
@@ -31,25 +32,49 @@ internal static class Theme
 
     internal static void Add(Graphic graphic)
     {
-        items.Add(new Item { On = graphic });
+        items.Add(new Item { On = graphic, Hidden = Unseen });
         graphic.color = At(0);
+        if (!Unseen) nextMove = 0;
+    }
+
+    // What's added while this is on isn't on the screen yet.
+    internal static bool Unseen;
+
+    // Reads the theme before anything is made with it, so not everything has to be painted again when the menu opens.
+    internal static void Prepare()
+    {
+        if (Platform.Theme == read && Platform.Rainbow == rainbow) return;
+        Read();
         repaint = true;
     }
+
+    // Things were shown, hidden or removed: a moving theme only paints what's showing.
+    internal static void Changed() => look = true;
 
     internal static void Drop(Graphic graphic) => items.RemoveAll(i => ReferenceEquals(i.On, graphic));
 
     // Paints everything that uses the accent colour. Does nothing while a still theme stays the same.
     internal static void Tick(RectTransform root)
     {
-        if (Platform.Theme != read || Platform.Rainbow != rainbow) { Read(); repaint = true; }
+        Prepare();
         bool moves = rainbow || colors.Length > 1;
+        if (look && items.Count > cleanAt)
+        {
+            items.RemoveAll(i => i.On == null);
+            cleanAt = items.Count + 500;
+        }
         if (!repaint && !(moves && Time.unscaledTime >= nextMove)) return;
-        repaint = false;
         nextMove = Time.unscaledTime + MoveEvery;
 
-        items.RemoveAll(i => i.On == null);
+        if (repaint || look)
+        {
+            items.RemoveAll(i => i.On == null);
+            foreach (Item item in items) item.Hidden = moves && !item.On.gameObject.activeInHierarchy;
+        }
+        repaint = look = false;
         foreach (Item item in items)
         {
+            if (item.Hidden) continue;
             if (moves && !item.Placed) { item.Down = -root.InverseTransformPoint(item.On.transform.position).y; item.Placed = true; }
             item.On.color = At(item.Down);
         }

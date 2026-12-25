@@ -2,6 +2,7 @@
 // nothing recalculates while you scroll).
 
 using System;
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -202,6 +203,8 @@ internal static class Kit
         label.enableWordWrapping = wrap;
     }
 
+    private static bool Wraps(TextMeshProUGUI label) => label.enableWordWrapping;
+
     // For text in a box that can't grow: a little smaller if that's enough, otherwise on more lines.
     internal static void Fit(TextMeshProUGUI label, float size, float width, float height)
     {
@@ -223,12 +226,27 @@ internal static class Kit
     internal static float WordWidth(TextMeshProUGUI label)
     {
         float widest = 0;
-        foreach (string word in label.text.Split(' ', '\n')) widest = Mathf.Max(widest, label.GetPreferredValues(word, 10000f, 100f).x);
+        foreach (string word in label.text.Split(' ', '\n')) widest = Mathf.Max(widest, Measure(label, word, 10000f, 100f).x);
         return widest;
     }
 
-    internal static float TextWidth(TextMeshProUGUI label) => label.GetPreferredValues(label.text, 10000f, 100f).x;
-    internal static float TextHeight(TextMeshProUGUI label, float width) => label.GetPreferredValues(label.text, width, 10000f).y;
+    internal static float TextWidth(TextMeshProUGUI label) => Measure(label, label.text, 10000f, 100f).x;
+    internal static float TextHeight(TextMeshProUGUI label, float width) => Measure(label, label.text, width, 10000f).y;
+
+    // Measuring is the slowest part of making a row, and pages keep showing the same words, so each is measured once.
+    private const int MostMeasured = 4000;
+    private static readonly Dictionary<(string text, float size, float width, float height, bool wrap, bool rich), Vector2> measured = new();
+
+    internal static void ForgetSizes() => measured.Clear();      // for when the font itself changes
+
+    private static Vector2 Measure(TextMeshProUGUI label, string text, float width, float height)
+    {
+        if (!label.isActiveAndEnabled) return label.GetPreferredValues(text, width, height);     // may be wrong, so not kept
+        var key = (text ?? "", label.fontSize, width, height, Wraps(label), label.richText);
+        if (measured.TryGetValue(key, out Vector2 size)) return size;
+        if (measured.Count >= MostMeasured) measured.Clear();
+        return measured[key] = label.GetPreferredValues(text, width, height);
+    }
 
     internal static void SetText(TextMeshProUGUI label, string text)
     {

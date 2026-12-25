@@ -5,7 +5,7 @@
 internal static class HydralumAndroidBrand
 {
     internal const string Name = "Hydralum Android";
-    internal const string Version = "1.0.0";
+    internal const string Version = "1.0.1";
 
     // Sent as the presence "hydralum" version. The backend keeps at most 32 characters of it.
     // The presence list already labels this column "Hydralum", so the name is left out here.

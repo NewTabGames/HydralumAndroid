@@ -60,7 +60,7 @@ internal static class PlayersPages
             MenuPlugin.Window.Push(ActionsPage(count == 1 ? PlayerTools.Name(Picked()[0]) : $"{count} players", Picked, single: false));
         });
         open.LiveLabel = () => $"{Picked().Count} selected";
-        p.Action("Everyone Else", "Tick", () => { foreach (PlayerControl it in PlayerTools.All()) if (!it.AmOwner) picked.Add(it.PlayerId); });
+        p.Action("Everyone Else", "Tick", () => { foreach (PlayerControl it in PlayerTools.All()) if (!it.AmOwner) picked.Add(it.PlayerId); }).Also("Untick All", picked.Clear);
         foreach (PlayerControl player in players)
         {
             byte id = player.PlayerId;
@@ -121,6 +121,12 @@ internal static class PlayersPages
                 p.Action("Report Their Body", "Report", () => Each(who, PlayerTools.ReportBody));
                 p.Action("Copy Avatar", "Copy", () => Each(who, PlayerTools.CopyAvatar), "Self > Appearance puts yours back.");
             }
+            else
+            {
+                p.Action("Teleport to the First", "Go", () => First(who, PlayerTools.TeleportTo)).LiveLabel = () => $"Teleport to {FirstName(who)}";
+                p.Action("Copy the First's Avatar", "Copy", () => First(who, PlayerTools.CopyAvatar), "Self > Appearance puts yours back.").LiveLabel = () => $"Copy {FirstName(who)}'s Avatar";
+            }
+            p.Action("Kick Player", "Kick", () => Each(who, PlayerTools.Kick));
             p.Switch("Immortal", () => who().Count > 0 && who().All(PlayerTools.IsImmortal), v => Each(who, it => PlayerTools.Immortal(it, v)));
             if (single) p.Action("Votekick", "Vote", () => Each(who, Votes.VotekickPlayer), "One vote, like the game's own button.");
 
@@ -135,6 +141,17 @@ internal static class PlayersPages
     private static void Each(Func<List<PlayerControl>> who, Action<PlayerControl> action)
     {
         foreach (PlayerControl p in who()) action(p);
+    }
+
+    // The first one that isn't you, for what only works with one player.
+    private static PlayerControl FirstOf(Func<List<PlayerControl>> who) => who().FirstOrDefault(it => !it.AmOwner);
+    private static string FirstName(Func<List<PlayerControl>> who) => FirstOf(who) is { } it ? PlayerTools.Name(it) : "the First";
+
+    private static void First(Func<List<PlayerControl>> who, Action<PlayerControl> action)
+    {
+        PlayerControl it = FirstOf(who);
+        if (it == null) MenuPlugin.Window.Say("Tick someone other than yourself first.");
+        else action(it);
     }
 
     // ---- moving them -----------------------------------------------------------------------------------------
@@ -228,7 +245,6 @@ internal static class PlayersPages
         if (who().Count == 0) { p.Info("No one is left."); return; }
         p.HostPage();
 
-        p.Action("Kick From Lobby", "Kick", () => Each(who, PlayerTools.Kick));
         p.Switch("Disco Mode", () => PlayerTools.AllIn(Routines.discoHost.targets, who()), v => Routines.discoHost.Enabled = PlayerTools.Put(Routines.discoHost.targets, who(), v));
         p.Switch("Infinite Role Cooldown", () => PlayerTools.AllIn(Routines.infiniteRoleCooldown.targets, who()),
             v => Routines.infiniteRoleCooldown.Enabled = PlayerTools.Put(Routines.infiniteRoleCooldown.targets, who(), v));

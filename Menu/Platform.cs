@@ -136,6 +136,7 @@ internal static class Platform
     internal static bool InLobbyOrGame => PlayerControl.LocalPlayer != null;
 
     internal static void LogError(string message) => Log.LogError(message);
+    internal static void LogInfo(string message) => Log.LogInfo(message);
 
     // ---- screen and touch ------------------------------------------------------------------------------------
 
@@ -185,9 +186,53 @@ internal static class Platform
         }
     }
 
+    private static readonly Fingers fingers = new();
+    private static readonly System.Collections.Generic.List<Fingers.Touch> touches = new();
+    private static int fingersFrame = -1;
+    private static bool noTouches;
+
+    internal static Fingers Fingers
+    {
+        get
+        {
+            if (fingersFrame == Time.frameCount) return fingers;
+            fingersFrame = Time.frameCount;
+            touches.Clear();
+            if (!noTouches)
+            {
+                try { ReadTouches(); }
+                catch (Exception ex)
+                {
+                    noTouches = true;
+                    touches.Clear();
+                    LogError($"Only one finger at a time: {ex.Message}");
+                }
+            }
+            fingers.Look(touches, InputGuard.OnMenu);
+            return fingers;
+        }
+    }
+
+    private static void ReadTouches()
+    {
+        for (int i = 0, count = Input.touchCount; i < count; i++)
+        {
+            Touch touch = Input.GetTouch(i);
+            touches.Add(new Fingers.Touch(touch.fingerId, touch.position, touch.phase is TouchPhase.Ended or TouchPhase.Canceled));
+        }
+    }
+
     internal static void Pointer(out Vector2 point, out bool down, out bool held)
     {
-        point = Input.mousePosition;       // the first finger
+        Fingers now = Fingers;
+        if (now.Any)
+        {
+            point = now.Point;
+            down = now.Down;
+            held = now.Held;
+            return;
+        }
+        point = Input.mousePosition;
         down = Input.GetMouseButtonDown(0);
         held = Input.GetMouseButton(0);
     }

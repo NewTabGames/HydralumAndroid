@@ -12,8 +12,9 @@ namespace HydralumMobile;
 
 internal sealed class RowView
 {
-    internal readonly Row Row;
-    internal readonly float Top, Height;
+    internal Row Row { get; private set; }
+    internal float Top { get; private set; }
+    internal readonly float Height;
     internal bool IsSlider => slider != null;
 
     private readonly MenuWindow window;
@@ -26,6 +27,11 @@ internal sealed class RowView
     private bool failed, dropped, darkKnob;
     private bool? shownOn, shownEmpty;       // what the switch and the typed value are painted for
     private Image knobFace;
+    private bool? shownTick;
+    private string shownValue, shownName;
+    private RectTransform whole;             // everything this row drew
+    private float inset;                     // from the row's top to `whole`
+    private bool on = true, outgrown;        // outgrown: its text needs another layout, so it's made again
 
     internal RowView(MenuWindow window, Row row, RectTransform parent, float y, float width)
     {
@@ -42,11 +48,57 @@ internal sealed class RowView
         Refresh();
     }
 
+    // Whether this row can show that one as well: the same look, only what's behind it may differ.
+    internal bool Fits(Row other)
+        => !outgrown && Row.Kind == other.Kind && Row.Label == other.Label && Row.Note == other.Note && Row.Mark == other.Mark && Row.NeedsHost == other.NeedsHost && Row.Rich == other.Rich
+        && Row.Verb == other.Verb && Row.OtherVerb == other.OtherVerb && Row.Min == other.Min && Row.Max == other.Max
+        && Row.GetText == null == (other.GetText == null) && Row.LiveLabel == null == (other.LiveLabel == null);
+
+    internal bool IsOn => on;
+
+    // Puts it to use for a row it fits, at this height. False when the text turns out to need another layout.
+    internal bool Use(Row row, float y, bool refresh)
+    {
+        Row = row;
+        dropped = failed = false;
+        if (sureUntil > 0) { sureUntil = 0; Kit.SetText(verb, Row.Verb); }
+        if (Top != y)
+        {
+            Top = y;
+            whole.anchoredPosition = new Vector2(0, -y - inset);
+        }
+        Show(true);
+        if (refresh) Refresh();
+        return !outgrown;
+    }
+
+    internal void Show(bool show)
+    {
+        if (on == show) return;
+        on = show;
+        whole.gameObject.SetActive(show);
+    }
+
+    internal void Destroy()
+    {
+        Drop();
+        Show(false);
+        UnityEngine.Object.Destroy(whole.gameObject);
+    }
+
+    private void Outgrown()
+    {
+        outgrown = true;
+        window.LayOutAgain();
+    }
+
     private float BuildHeading(RectTransform parent, float y, float width)
     {
         var label = Kit.Label("Heading", parent, Row.Label, Style.SmallSize, Style.Accent, TextAlignmentOptions.BottomLeft, wrap: true);
         float text = Mathf.Max(20f, Kit.TextHeight(label, width - Style.Pad * 2));
-        Kit.Across(label.rectTransform, y + 12f, text, Style.Pad, Style.Pad);
+        whole = label.rectTransform;
+        inset = 12f;
+        Kit.Across(whole, y + inset, text, Style.Pad, Style.Pad);
         return text + 18f;
     }
 
@@ -54,10 +106,13 @@ internal sealed class RowView
     {
         string text = Row.Label;
         if (Row.GetText != null) Guard(() => text = Row.GetText());   // measure the real text
+        shownValue = text;
         value = Kit.Label("Info", parent, text, Style.SmallSize, Style.Muted, TextAlignmentOptions.TopLeft, wrap: true, rich: Row.Rich);
         valueWidth = width - Style.Pad * 2;
         valueHeight = Kit.TextHeight(value, valueWidth);
-        Kit.Across(value.rectTransform, y + 10f, valueHeight, Style.Pad, Style.Pad);
+        whole = value.rectTransform;
+        inset = 10f;
+        Kit.Across(whole, y + inset, valueHeight, Style.Pad, Style.Pad);
         return valueHeight + 20f;
     }
 
@@ -69,7 +124,7 @@ internal sealed class RowView
         // stray tap while scrolling doesn't run anything.
         bool wholeRow = Row.Kind is not (RowKind.Action or RowKind.Number);
         Image back = wholeRow ? Kit.Button("Row", parent, Style.Over(Style.Page), Tap) : Kit.Box("Row", parent, Style.Over(Style.Page));
-        RectTransform root = back.rectTransform;
+        RectTransform root = whole = back.rectTransform;
 
         float controls = 0;                       // how much the controls take on the right
         var buttons = new List<RectTransform>();  // the ones that can move underneath
@@ -127,7 +182,7 @@ internal sealed class RowView
         float left = Style.Pad + (Row.Mark.HasValue ? 22f : 0f);
         float wide = width - left - Style.Pad;
         name = Kit.Label("Name", root, Row.Label, Style.TextSize, Style.Text, wrap: true, rich: Row.Rich);
-        if (Row.LiveLabel != null) Guard(() => name.text = Row.LiveLabel() ?? "");
+        if (Row.LiveLabel != null) Guard(() => name.text = shownName = Row.LiveLabel() ?? "");
         if (Row.NeedsHost)
         {
             var mark = Kit.Label("Host", root, "HOST", Style.MarkSize, Style.Host);
@@ -140,7 +195,7 @@ internal sealed class RowView
         if (hasValue)
         {
             value = Kit.Label("Value", root, "", Style.SmallSize, Row.Kind == RowKind.Text ? Style.Accent : Style.Muted, TextAlignmentOptions.Right, wrap: true, rich: Row.Rich);
-            Guard(() => value.text = ValueText(out _));
+            Guard(() => value.text = shownValue = ValueText(out _));
             valueColumn = width * (Row.Kind == RowKind.Text ? 0.5f : 0.42f) - controls;
         }
 
@@ -227,7 +282,7 @@ internal sealed class RowView
     {
         bool same = Row.Kind == RowKind.Info || valueBelow == (nameTooWide || Kit.TextWidth(value) > valueColumn);
         if (same && (Row.Kind == RowKind.Info || valueBelow)) same = Mathf.Abs(Kit.TextHeight(value, valueWidth) - valueHeight) < 1f;
-        if (!same) window.LayOutAgain();
+        if (!same) Outgrown();
     }
 
     private const float StepWidth = 40f, NumberWidth = 172f;
@@ -258,7 +313,7 @@ internal sealed class RowView
     private float BuildSlider(RectTransform parent, float y, float width)
     {
         const float barHeight = 42f;
-        RectTransform root = Kit.Box("Slider", parent, Style.Over(Style.Page)).rectTransform;
+        RectTransform root = whole = Kit.Box("Slider", parent, Style.Over(Style.Page)).rectTransform;
 
         valueWidth = width * 0.3f;
         float room = width - Style.Pad * 2 - valueWidth - 8f;
@@ -350,8 +405,10 @@ internal sealed class RowView
     private void TypeNumber()
     {
         if (failed) return;
+        Row asked = Row;
         Platform.AskText("", 12, Row.Label, text => Guard(() =>
         {
+            if (Row != asked && !Fits(asked)) return;
             if (float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out float number)) SetNumber(number);
             Refresh();
         }), Typing.Decimals);
@@ -383,8 +440,8 @@ internal sealed class RowView
     private void ShowFitted(string text, float width, float height)
     {
         text ??= "";
-        if (value.text == text) return;
-        value.text = text;
+        if (shownValue == text) return;
+        value.text = shownValue = text;
         Kit.Fit(value, Style.SmallSize, width, height);
     }
 
@@ -421,7 +478,8 @@ internal sealed class RowView
                 window.Push(Row.Target);
                 return;
             case RowKind.Text:
-                Platform.AskText(Row.GetText() ?? "", Row.MaxLength, Row.Label, text => Guard(() => Row.SetText(text)), Row.Typing);
+                Row asked = Row;
+                Platform.AskText(Row.GetText() ?? "", Row.MaxLength, Row.Label, text => Guard(() => asked.SetText(text)), Row.Typing);
                 break;
         }
         window.RefreshSoon();
@@ -440,22 +498,29 @@ internal sealed class RowView
             Guard(() =>
             {
                 bool on = Row.GetBool();
-                if (fill != null) { fill.enabled = on; return; }
-                if (shownOn != on) { shownOn = on; Kit.Paint(track, on ? Style.Accent : Style.Control); }
+                if (fill != null)
+                {
+                    if (shownTick != on) { shownTick = on; fill.enabled = on; }
+                    return;
+                }
+                if (shownOn != on)
+                {
+                    shownOn = on;
+                    Kit.Paint(track, on ? Style.Accent : Style.Control);
+                    knob.anchoredPosition = new Vector2(on ? 25f : 3f, -3f);
+                }
                 bool dark = on && Theme.DarkKnobs;
                 if (dark != darkKnob) { darkKnob = dark; knobFace.color = dark ? Style.SolidRail : Style.Knob; }
-                var place = new Vector2(on ? 25f : 3f, -3f);
-                if (knob.anchoredPosition != place) knob.anchoredPosition = place;
             });
         }
 
         if (name != null && Row.LiveLabel != null) Guard(() =>
         {
             string text = Row.LiveLabel() ?? "";
-            if (name.text == text) return;
-            name.text = text;
+            if (shownName == text) return;
+            name.text = shownName = text;
             PlaceHost();
-            if (Mathf.Abs(Mathf.Max(20f, Kit.TextHeight(name, nameWidth)) - nameHeight) > 1f) window.LayOutAgain();
+            if (Mathf.Abs(Mathf.Max(20f, Kit.TextHeight(name, nameWidth)) - nameHeight) > 1f) Outgrown();
         });
         if (Row.Confirm && sureUntil > 0 && Time.unscaledTime > sureUntil) { sureUntil = 0; Kit.SetText(verb, Row.Verb); }
         if (Row.Kind == RowKind.Number) Guard(() => ShowFitted(Row.Format(Row.GetNumber()), NumberWidth - StepWidth * 2 - 16f, Style.ButtonHeight));
@@ -464,7 +529,7 @@ internal sealed class RowView
         {
             bool empty = false;
             string text = Row.Kind == RowKind.Info ? Row.GetText() ?? "" : ValueText(out empty);
-            if (value.text != text) { value.text = text; CheckValue(); }
+            if (shownValue != text) { value.text = shownValue = text; CheckValue(); }
             if (Row.Kind != RowKind.Text) return;
             if (shownEmpty == empty) return;
             shownEmpty = empty;

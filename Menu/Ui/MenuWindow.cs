@@ -20,7 +20,7 @@ internal sealed class MenuWindow
     private readonly Dictionary<Category, int> tabOf = new();
     private readonly Dictionary<Page, float> scrollOf = new();
     private readonly Stack<Page> opened = new();     // pages opened from a row; Back goes through them
-    private readonly List<RowView> rows = new();
+    private List<RowView> rows = new();
     private readonly Page searchPage;
     private Category category;
     private string query;                            // null: not searching
@@ -90,6 +90,7 @@ internal sealed class MenuWindow
         if (Platform.Pc) { OpenPc?.Invoke(); return; }
         IsOpen = true;
         rebuild = true;
+        nextEventsLook = 0;
         if (Platform.Pill && string.IsNullOrEmpty(query)) AskSearch();
     }
 
@@ -156,7 +157,11 @@ internal sealed class MenuWindow
             if (rebuild || shown != Current || State(Current) != shownState) ShowPage();
             else RefreshRows();
         }
-        if (waiting != null) BuildRows(float.MinValue, 4f);
+        if (waiting != null)
+        {
+            BuildRows(fillTo, 16f, 4f);
+            if (Small) SizeBody(Wants);
+        }
 
         Theme.Tick(root);
         TickScrollBar();
@@ -164,11 +169,12 @@ internal sealed class MenuWindow
     }
 
     // True when this point (pixels, from the bottom left) belongs to the menu, so the game must ignore the touch.
-    internal bool Covers(Vector2 point)
+    // `exact`: only by where it is, also while something is being dragged.
+    internal bool Covers(Vector2 point, bool exact = false)
     {
         if (canvas == null) return false;
         if (ShowsUpdate) return true;
-        if (pressing || holdingPill) return true;
+        if (!exact && (pressing || holdingPill)) return true;
         if (controlStick != null && controlStick.Covers(point)) return true;
         if (IsOpen && panel != null)
         {
@@ -374,7 +380,16 @@ internal sealed class MenuWindow
         float saidUntil = messageUntil;
         RememberScroll();
         if (canvas != null) UnityEngine.Object.DestroyImmediate(canvas.gameObject);
-        rows.Clear();
+        kept.Clear();
+        ahead = null;
+        making = null;
+        makingRows = null;
+        open = null;
+        rows = new List<RowView>();
+        spare.Clear();
+        lines.Clear();
+        tabs.Clear();
+        tabsKey = null;
         waiting = null;
         shown = null;
         screen = Platform.ScreenSize;
@@ -567,6 +582,14 @@ internal sealed class MenuWindow
     private void BuildPageTabs()
     {
         if (pageTabs == null) return;
+        string key = opened.Count > 0 ? "<" + opened.Peek().Title : browsing ? TabsKey : "";
+        if (key == tabsKey)
+        {
+            if (opened.Count == 0 && browsing) MarkTab();
+            return;
+        }
+        tabsKey = key;
+        tabs.Clear();
         Clear(pageTabs);
         tabsHeight = 0;
         pageTabs.gameObject.SetActive(true);           // text can only be measured while it's showing
@@ -589,17 +612,30 @@ internal sealed class MenuWindow
     private void BuildStrip()
     {
         if (strip == null) return;
-        Clear(strip);
-        float height = StripRow, y = 0;
+        float height = StripRow, y = -height;
         foreach (Category c in categories)
         {
             Category to = c;
             bool current = browsing && c == category;
+            y += height;
+            if (!LineChanged(c, current)) continue;
             Image item = Kit.Button(c.Name, strip, current ? Style.Control : Color.clear, () => { if (!movedPill) TapCategory(to); });
             var name = Kit.Label("Text", item.transform, c.Name, Style.TextSize, Style.Text);
             PlaceCategory(item, name, y, height, StripWidth, Style.Rounded ? 15f : 12f, current);
-            y += height;
+            lines[c] = (item, current);
         }
+    }
+
+    // The categories that are drawn. Only the ones that become or stop being the open one are drawn again.
+    private readonly Dictionary<Category, (Image item, bool current)> lines = new();
+
+    private bool LineChanged(Category c, bool current)
+    {
+        if (!lines.TryGetValue(c, out var line)) return true;
+        if (line.current == current) return false;
+        line.item.gameObject.SetActive(false);
+        UnityEngine.Object.Destroy(line.item.gameObject);
+        return true;
     }
 
     // One line of the rail or strip. Rounded: a little in from the edges, with a short mark, so its round corners show.
@@ -793,25 +829,28 @@ internal sealed class MenuWindow
     private void BuildRail()
     {
         if (rail == null) return;
-        Clear(rail);
-
-        Image close = Kit.Button("Close", rail, Style.Over(Style.Rail), Close);
-        Kit.Across(close.rectTransform, 0, Style.Bar);
-        var closeText = Kit.Label("Text", close.transform, "Close", Style.TextSize, Style.Muted);
-        Kit.Fill(closeText.rectTransform, Style.Pad, 0, 4f, 0);
-        Kit.Fit(closeText, Style.TextSize, Style.RailWidth - Style.Pad - 4f, Style.Bar);
+        if (lines.Count == 0)
+        {
+            Image close = Kit.Button("Close", rail, Style.Over(Style.Rail), Close);
+            Kit.Across(close.rectTransform, 0, Style.Bar);
+            var closeText = Kit.Label("Text", close.transform, "Close", Style.TextSize, Style.Muted);
+            Kit.Fill(closeText.rectTransform, Style.Pad, 0, 4f, 0);
+            Kit.Fit(closeText, Style.TextSize, Style.RailWidth - Style.Pad - 4f, Style.Bar);
+        }
 
         // All categories fit without scrolling: on short screens they shrink a little.
         float height = Mathf.Clamp((screen.y / scale - gap * 2 - Style.Bar - (Style.Rounded ? 4f : 0f)) / categories.Count, 26f, 52f);
-        float y = Style.Bar;
+        float y = Style.Bar - height;
         foreach (Category c in categories)
         {
             Category to = c;
             bool current = c == category && query == null;
+            y += height;
+            if (!LineChanged(c, current)) continue;
             Image item = Kit.Button(c.Name, rail, current ? Style.SeeThrough ? Style.Control : Style.Rounded ? Style.Pressed : Style.Page : Style.Over(Style.Rail), () => Choose(to, TabIndex(to)));
             var name = Kit.Label("Text", item.transform, c.Name, Style.TextSize, current ? Style.Text : Style.Muted);
             PlaceCategory(item, name, y, height, Style.RailWidth, Style.Pad, current);
-            y += height;
+            lines[c] = (item, current);
         }
     }
 
@@ -826,6 +865,9 @@ internal sealed class MenuWindow
             return;
         }
         if (bar == null) return;
+        if (!pill && opened.Count == 0 && query == null && tabsKey == TabsKey) { MarkTab(); return; }
+        tabsKey = null;
+        tabs.Clear();
         Clear(bar);
         if (pill) { BuildPillBar(); return; }
 
@@ -856,6 +898,7 @@ internal sealed class MenuWindow
         int lines = BuildTabs(view, pageWidth - searchWidth);
         SetBarHeight(lines == 1 ? Style.Bar : lines * TabLine);
         SearchButton(searchWidth);
+        tabsKey = TabsKey;
     }
 
     private void BuildBack(RectTransform into, float room)
@@ -873,7 +916,7 @@ internal sealed class MenuWindow
     // Puts the category's tabs in this box. Returns how many lines they take.
     private int BuildTabs(RectTransform view, float room)
     {
-        var tabs = new List<(Image item, TextMeshProUGUI name, int tab, Rect place)>();
+        tabs.Clear();
         for (int i = 0; i < category.Tabs.Count; i++)
         {
             Page tab = category.Tabs[i];
@@ -884,20 +927,39 @@ internal sealed class MenuWindow
             tabs.Add((item, name, index, default));
         }
         var fit = PlaceTabs(tabs, room);
-        int currentTab = TabIndex(category);
         foreach (var (item, name, tab, place) in tabs)
         {
             name.fontSize = fit.size;
-            name.color = tab == currentTab ? Style.Text : Style.Muted;
             Kit.TopLeft(item.rectTransform, place.x, place.y, place.width, place.height);
             Kit.Fill(name.rectTransform);
-            if (tab != currentTab) continue;
-            Image mark = Kit.Box("Current", item.transform, Style.Accent);
-            Kit.Round(mark, 1.5f);
-            float edge = Style.Rounded ? 8f : 0f;       // clear of the corners
-            Kit.TopLeft(mark.rectTransform, edge, place.height - 3f - edge / 4f, place.width - edge * 2, 3f);
         }
+        tabMark = Kit.Box("Current", view, Style.Accent);
+        Kit.Round(tabMark, 1.5f);
+        markedTab = -1;
+        MarkTab();
         return fit.lines;
+    }
+
+    // The tabs that are drawn. While they're the same ones, going to another only moves the mark.
+    private readonly List<(Image item, TextMeshProUGUI name, int tab, Rect place)> tabs = new();
+    private string tabsKey;
+    private Image tabMark;
+    private int markedTab;
+    private string TabsKey => category.Name + ":" + ShownTabs();
+
+    private void MarkTab()
+    {
+        int current = TabIndex(category);
+        if (current == markedTab) return;
+        foreach (var (item, name, tab, place) in tabs)
+        {
+            if (tab == markedTab) name.color = Style.Muted;
+            if (tab != current) continue;
+            name.color = Style.Text;
+            float edge = Style.Rounded ? 8f : 0f;       // clear of the corners
+            Kit.TopLeft(tabMark.rectTransform, place.x + edge, place.y + place.height - 3f - edge / 4f, place.width - edge * 2, 3f);
+        }
+        markedTab = current;
     }
 
     // Every tab is on the screen at once, so nothing needs sliding. On one line if they fit, with slightly smaller
@@ -996,9 +1058,7 @@ internal sealed class MenuWindow
             body.gameObject.SetActive(true);     // text can only be measured while it's showing
             BuildPageTabs();
         }
-        Clear(content);
-        foreach (RowView row in rows) row.Drop();
-        rows.Clear();
+        OpenPage(page);
         shown = page;
         shownState = state;
 
@@ -1006,29 +1066,210 @@ internal sealed class MenuWindow
         float top = scrollOf.TryGetValue(page, out float saved) ? saved : 0;
         waiting = RowsOf(page);
         builtTo = 0;
-        BuildRows(top + screen.y / scale, 0);
-        if (Small) SizeBody(opened.Count > 0 || browsing || !string.IsNullOrWhiteSpace(query) ? content.sizeDelta.y + tabsHeight : 0);
+        // A slow phone may need another frame or two for the rest of the screen, except when the page has to open further down.
+        fillTo = top + PageMost;
+        BuildRows(fillTo, top > 0 ? float.MaxValue : 40f, 0);
+        if (waiting != null) foreach (var views in spare.Values) foreach (RowView view in views) view.Show(false);      // they'd lie under the new ones
+        if (Small) SizeBody(Wants);
         content.anchoredPosition = new Vector2(0, Mathf.Clamp(top, 0, Mathf.Max(0, content.sizeDelta.y - PageHeight)));
         scroll.velocity = Vector2.zero;
     }
 
+    // Tabs stay, hidden, and so do the last few other pages, so going back to one doesn't make all of it again. What a
+    // page shows is still worked out every time; rows that look the same are used again for it, and only the others are made.
+    private const int KeepPages = 12;
+    private sealed class Kept { internal Page Page; internal RectTransform Content; internal List<RowView> Rows; }
+    private readonly List<Kept> kept = new();       // the newest last
+    private Kept open;
+    private readonly Dictionary<(RowKind, string, string), Queue<RowView>> spare = new();     // rows of the open page without a use yet
+
+    private void OpenPage(Page page)
+    {
+        foreach (var views in spare.Values) rows.AddRange(views);
+        spare.Clear();
+        waiting = null;
+        if (open == null || open.Page != page)
+        {
+            RectTransform place = open == null ? content : null;
+            if (open != null)
+            {
+                // Only what was on the screen comes back at once, the rest a part at a time.
+                float top = content.anchoredPosition.y, bottom = top + PageMost;
+                content.gameObject.SetActive(false);
+                foreach (RowView row in rows)
+                {
+                    row.Drop();
+                    if (row.Top > bottom || row.Top + row.Height < top) row.Show(false);
+                }
+            }
+            if (making != null && making.Page == page) KeepMade();
+            open = kept.Find(k => k.Page == page);
+            if (open != null)
+            {
+                kept.Remove(open);
+                if (place != null)
+                {
+                    place.gameObject.SetActive(false);
+                    UnityEngine.Object.Destroy(place.gameObject);
+                }
+            }
+            else
+            {
+                if (place == null)
+                {
+                    place = Kit.Rect("Rows", viewport);
+                    Kit.Across(place, 0, 10f);
+                }
+                open = new Kept { Page = page, Content = place, Rows = new List<RowView>() };
+            }
+            kept.Add(open);
+            if (kept.Count(k => !IsTab(k.Page)) > KeepPages)
+            {
+                Kept oldest = kept.Find(k => !IsTab(k.Page));
+                UnityEngine.Object.Destroy(oldest.Content.gameObject);
+                kept.Remove(oldest);
+            }
+            content = open.Content;
+            content.gameObject.SetActive(true);
+            scroll.content = content;
+            rows = open.Rows;
+        }
+
+        foreach (RowView row in rows)
+        {
+            row.Drop();
+            var key = (row.Row.Kind, row.Row.Label, row.Row.Note);
+            if (!spare.TryGetValue(key, out var views)) spare[key] = views = new Queue<RowView>();
+            views.Enqueue(row);
+        }
+        rows.Clear();
+        Theme.Changed();
+    }
+
+    private bool IsTab(Page page) => categories.Any(c => c.Tabs.Contains(page));
+
+    // ---- tabs that are made before they're opened ------------------------------------------------------------
+
+    private Queue<Page> ahead;           // the ones still to do, null before the first
+    private Kept making;
+    private List<Row> makingRows;
+    private float makingTo;
+    private int madeAhead;
+    private readonly System.Diagnostics.Stopwatch aheadTime = new();
+
+    internal bool AllAhead => ahead != null && ahead.Count == 0 && making == null;
+
+    // Makes hidden rows for the tabs, for about this long. Called every frame while there's nothing better to do.
+    internal void MakeAhead(float milliseconds)
+    {
+        if (canvas == null || UpdateTo != null || Platform.Pc || (Small && !side) || AllAhead) return;
+        if (IsOpen)
+        {
+            Platform.Pointer(out _, out _, out bool touching);
+            if (touching || waiting != null || rebuild || scroll.velocity.sqrMagnitude > 1f) return;
+        }
+        if (ahead == null)
+        {
+            ahead = new Queue<Page>(categories.SelectMany(c => c.Tabs));
+            madeAhead = 0;
+            aheadTime.Restart();
+        }
+
+        building.Restart();
+        bool again = layOutAgain;
+        Theme.Prepare();
+        Theme.Unseen = true;
+        try
+        {
+            do
+            {
+                if (making == null)
+                {
+                    if (ahead.Count == 0) break;
+                    Page page = ahead.Dequeue();
+                    if (!page.Shown || kept.Exists(k => k.Page == page)) continue;
+                    // Not in the menu itself yet: text can only be measured while it's in something that's on.
+                    RectTransform place = Kit.Rect("Rows", root);
+                    Kit.Across(place, 0, 10f);
+                    making = new Kept { Page = page, Content = place, Rows = new List<RowView>() };
+                    makingRows = RowsOf(page);
+                    makingTo = 0;
+                }
+                else if (making.Rows.Count == makingRows.Count) KeepMade();
+                else
+                {
+                    var view = new RowView(this, makingRows[making.Rows.Count], making.Content, makingTo, pageWidth);
+                    view.Show(false);
+                    making.Rows.Add(view);
+                    makingTo += view.Height;
+                    madeAhead++;
+                }
+            }
+            while (building.Elapsed.TotalMilliseconds < milliseconds);
+        }
+        catch (Exception ex)
+        {
+            Platform.LogError($"Tabs are made when they're opened: {ex}");
+            if (making != null) UnityEngine.Object.Destroy(making.Content.gameObject);
+            making = null;
+            ahead.Clear();
+            return;
+        }
+        finally
+        {
+            Theme.Unseen = false;
+            layOutAgain = again;
+        }
+        if (AllAhead) Platform.LogInfo($"All tabs are ready ({madeAhead} rows in {aheadTime.Elapsed.TotalSeconds:0.0} s)");
+    }
+
+    private void KeepMade()
+    {
+        making.Content.gameObject.SetActive(false);
+        making.Content.SetParent(viewport, false);
+        kept.Insert(0, making);
+        making = null;
+        makingRows = null;
+    }
+
     private List<Row> waiting;      // rows of the open page that aren't made yet, null when it's complete
-    private float builtTo;
+    private float builtTo, fillTo;       // how far down it's made, and how far it can be seen
     private readonly System.Diagnostics.Stopwatch building = new();
 
     internal bool PageComplete => waiting == null;
 
-    // Makes rows until the page reaches `down`, and then for as long as `milliseconds` allows.
-    private void BuildRows(float down, float milliseconds)
+    // How tall a small menu's page would like to be, counting the rows that are still coming.
+    private float Wants => opened.Count > 0 || browsing || !string.IsNullOrWhiteSpace(query)
+        ? content.sizeDelta.y + tabsHeight + (waiting != null ? (waiting.Count - rows.Count) * Style.Row : 0) : 0;
+
+    // Makes rows for as long as this allows (in milliseconds): the ones above `down` can be seen, so those get more time.
+    private void BuildRows(float down, float seen, float unseen)
     {
         building.Restart();
-        while (rows.Count < waiting.Count && (builtTo < down || building.Elapsed.TotalMilliseconds < milliseconds))
+        while (rows.Count < waiting.Count)
         {
-            var view = new RowView(this, waiting[rows.Count], content, builtTo, pageWidth);
+            Row row = waiting[rows.Count];
+            bool near = builtTo < down;
+            RowView view = spare.TryGetValue((row.Kind, row.Label, row.Note), out var views) && views.Count > 0 && views.Peek().Fits(row) ? views.Peek() : null;
+            if (!(view != null && view.IsOn) && building.Elapsed.TotalMilliseconds >= (near ? seen : unseen)) break;     // one that's still there only has to move
+            if (view != null)
+            {
+                views.Dequeue();
+                bool again = layOutAgain;
+                if (!view.Use(row, builtTo, near || !view.IsOn)) { view.Destroy(); view = null; }
+                layOutAgain = again;
+            }
+            view ??= new RowView(this, row, content, builtTo, pageWidth);
             rows.Add(view);
             builtTo += view.Height;
         }
-        if (rows.Count == waiting.Count) waiting = null;
+        if (rows.Count == waiting.Count)
+        {
+            waiting = null;
+            foreach (var views in spare.Values) foreach (RowView view in views) view.Destroy();
+            spare.Clear();
+            Theme.Changed();
+        }
         content.sizeDelta = new Vector2(0, builtTo + (Small ? 8f : 24f));     // room under the last row
     }
 
@@ -1041,6 +1282,7 @@ internal sealed class MenuWindow
     }
 
     private float PageHeight => Small ? bodyHeight - tabsHeight : screen.y / scale - gap * 2 - barHeight;
+    private float PageMost => Small ? Mathf.Max(screen.y / scale * 0.62f, stripHeight) : PageHeight;       // as tall as it can get
     private float PageTop => Small ? bodyAt.y + tabsHeight : gap + barHeight;     // from the top of the screen
 
     private void RememberScroll()
@@ -1217,6 +1459,8 @@ internal sealed class MenuWindow
 
     // Unity UI needs an active EventSystem. The menu brings its own and only switches it on while it's open, so
     // whatever the game uses is untouched the rest of the time.
+    private float nextEventsLook;
+
     private void KeepInputOurs()
     {
         if (events == null)
@@ -1229,7 +1473,11 @@ internal sealed class MenuWindow
             Platform.AddInputModule(go);
         }
         if (!events.gameObject.activeSelf) events.gameObject.SetActive(true);
-        if (gameEvents == null || !gameEvents) gameEvents = Platform.OtherEventSystem(events);
+        if ((gameEvents == null || !gameEvents) && Time.unscaledTime >= nextEventsLook)
+        {
+            nextEventsLook = Time.unscaledTime + 1f;        // it goes through everything that's loaded
+            gameEvents = Platform.OtherEventSystem(events);
+        }
         if (gameEvents != null && gameEvents.enabled) gameEvents.enabled = false;
         // A finger moves a little during a tap: allow about 6 dp before it counts as scrolling.
         events.pixelDragThreshold = Mathf.Max(8, Mathf.RoundToInt(6f * scale));

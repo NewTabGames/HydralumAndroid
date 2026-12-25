@@ -161,6 +161,9 @@ internal static class PlayerTools
     internal static void Immortal(PlayerControl p, bool on) => HydraMenu.modules.self.Immortality.SetImmortal(p, on);
     internal static bool IsImmortal(PlayerControl p) => HydraMenu.modules.self.Immortality.IsImmortal(p.PlayerId);
 
+    // Hydra's Kick Player: the game's own kick as host, the vent-boot trick otherwise. It says itself when it can't.
+    internal static void Kick(PlayerControl p) => HydraTools.KickPlayer(p);
+
     // Kicks everyone but you and the host, the same way Hydra's Troll tab does (the vent-boot anticheat trick, so it
     // works even when you're not the host on official servers).
     internal static void KickEveryone()
@@ -196,9 +199,6 @@ internal static class PlayerTools
         Say("You must be the host of the lobby.");
         return false;
     }
-
-    // The game's own host kick.
-    internal static void Kick(PlayerControl p) { if (AmHost) HydraTools.KickPlayer(p); else Say("You must be the host of the lobby."); }
 
     internal static void Revive(PlayerControl p) => HydraTools.RevivePlayer(p);
     internal static void GiveNoclip(PlayerControl p) => HydraTools.GiveNoclip(p);

@@ -114,6 +114,7 @@ public class MenuDriver : MonoBehaviour
             EditedFiles.Tick();
             Smooth.Tick(MenuPlugin.Window.UpdateTo != null);
             if (Smooth.Preparing && !MenuPlugin.Window.IsOpen && LobbyBehaviour.Instance == null && ShipStatus.Instance == null) Smooth.Prepare();
+            else if (ShipStatus.Instance == null && (MenuPlugin.Window.IsOpen || LobbyBehaviour.Instance == null)) MenuPlugin.Window.MakeAhead(4f);
             Smooth.FrameEnd();
         }
         catch (Exception ex)

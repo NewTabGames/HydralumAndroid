@@ -124,7 +124,7 @@ internal static class Smooth
         TimeSpan cleanedFor = GC.GetTotalPauseDuration(), compiledFor = JitInfo.GetCompilationTime(true);
         int count = GC.CollectionCount(0);
         float frame = Time.unscaledDeltaTime;
-        if (frame > Long && frame < 5f && written < 60 && Time.unscaledTime >= nextWrite && Time.frameCount > 5)
+        if ((frame > Long || lastMenu.TotalMilliseconds > 50) && frame < 5f && written < 60 && Time.unscaledTime >= nextWrite && Time.frameCount > 5)
         {
             written++;
             nextWrite = Time.unscaledTime + 1f;
