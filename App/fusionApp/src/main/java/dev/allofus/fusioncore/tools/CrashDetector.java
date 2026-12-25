@@ -17,7 +17,6 @@ import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 
 public class CrashDetector {
     public static final String TAG = "CrashDetector";
@@ -31,24 +30,73 @@ public class CrashDetector {
             return;
         }
 
-        var fusionFolder = Utilities.getExternalFusionCoreDirectory(null, null);
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
+        File folder = Utilities.getExternalFusionCoreDirectory(null, null);
+        for (var exitInfo : activityManager.getHistoricalProcessExitReasons(context.getPackageName(), 0, 4)) {
+            String what = whatHappened(exitInfo);
+            // Named after when it happened, so opening the app again doesn't save it twice
+            var outputFile = new File(folder, "exit_info_" + exitInfo.getTimestamp() + ".txt");
+            if (what == null || outputFile.exists() || savedAlready(folder, exitInfo.getTimestamp())) continue;
+            writeExitInfo(context, exitInfo, what, outputFile);
+            Log.i(TAG, "wrote exit info log to " + outputFile.getAbsolutePath());
+        }
+        keepNewest(folder);
+    }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            List<ApplicationExitInfo> exitInfos = activityManager.getHistoricalProcessExitReasons(context.getPackageName(), 0, 1);
+    /** What went wrong, in words, or null when the game was just closed. */
+    @RequiresApi(api = Build.VERSION_CODES.R)
+    public static String whatHappened(ApplicationExitInfo exit) {
+        boolean inUse = exit.getImportance() <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND;
+        return switch (exit.getReason()) {
+            case ApplicationExitInfo.REASON_CRASH -> "The app crashed.";
+            case ApplicationExitInfo.REASON_CRASH_NATIVE -> "The game crashed.";
+            case ApplicationExitInfo.REASON_ANR -> "The game stopped responding.";
+            case ApplicationExitInfo.REASON_LOW_MEMORY -> inUse ? OUT_OF_MEMORY : null;
+            // Phones that can't tell the reason only say that something ended it (signal 9)
+            case ApplicationExitInfo.REASON_SIGNALED -> inUse && exit.getStatus() == 9 && !ActivityManager.isLowMemoryKillReportSupported() ? OUT_OF_MEMORY : null;
+            default -> null;
+        };
+    }
+    public static final String OUT_OF_MEMORY = "The phone ran out of memory, so Android closed the game.";
 
-            for (var exitInfo : exitInfos) {
-                if (exitInfo.getReason() != ApplicationExitInfo.REASON_CRASH &&
-                        exitInfo.getReason() != ApplicationExitInfo.REASON_CRASH_NATIVE &&
-                        exitInfo.getReason() != ApplicationExitInfo.REASON_ANR
-                ) {
-                    Log.i(TAG, "skipping exit info with reason " + exitInfo.getReason());
-                    continue;
-                }
+    public static File[] saved(File folder) {
+        File[] files = folder.listFiles((dir, name) -> name.matches("(java_crash|exit_info)_\\d+\\.txt"));
+        if (files == null) return new File[0];
+        java.util.Arrays.sort(files, java.util.Comparator.comparingLong(CrashDetector::when).reversed());
+        return files;
+    }
 
-                var outputFile = new File(fusionFolder, "exit_info_" + System.currentTimeMillis() + ".txt");
-                writeExitInfo(context, exitInfo, outputFile);
-                Log.i(TAG, "wrote exit info log to " + outputFile.getAbsolutePath());
-            }
+    private static long when(File file) {
+        try {
+            return Long.parseLong(file.getName().replaceAll("\\D", ""));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    // The app's own handler already wrote this one, with more in it
+    private static boolean savedAlready(File folder, long time) {
+        for (File file : saved(folder)) if (file.getName().startsWith("java_crash_") && Math.abs(when(file) - time) < 10_000) return true;
+        return false;
+    }
+
+    private static void keepNewest(File folder) {
+        File[] files = saved(folder);
+        for (int i = 10; i < files.length; i++) files[i].delete();
+    }
+
+    // What the game wrote before it ended. Its next start overwrites that file.
+    private static String gameLog(long ended) {
+        File log = new File(Utilities.getExternalFusionCoreDirectory(dev.allofus.fusioncore.setup.SetupActivity.GAME, null), "BepInEx/LogOutput.log");
+        if (!log.isFile() || Math.abs(log.lastModified() - ended) > 10 * 60_000) return "";
+        try (var in = new java.io.RandomAccessFile(log, "r")) {
+            in.seek(Math.max(0, in.length() - 20_000));
+            byte[] end = new byte[(int) Math.min(in.length(), 20_000)];
+            in.readFully(end);
+            return "=".repeat(50) + "\nThe end of the game's log:\n" + dev.allofus.fusioncore.setup.MenuFiles.hideTokens(new String(end, StandardCharsets.UTF_8)) + "\n";
+        } catch (java.io.IOException e) {
+            Log.e(TAG, "failed to read the game's log", e);
+            return "";
         }
     }
 
@@ -62,6 +110,7 @@ public class CrashDetector {
 
                 try (FileWriter writer = new FileWriter(outputFile, false)) {
                     writer.write("Hydralum Java Crash Log:\n");
+                    writer.write("What happened: The app crashed: " + throwable.toString().split("\n")[0] + "\n");
                     writer.write(buildDeviceData(context));
                     writer.write("=".repeat(50) + "\n");
                     writer.write("Thread: " + thread.getName() + " (ID: " + thread.getId() + ")\n");
@@ -111,12 +160,15 @@ public class CrashDetector {
     }
 
     @RequiresApi(api = Build.VERSION_CODES.R)
-    private static void writeExitInfo(Context context, ApplicationExitInfo exitInfo, File outputFile) {
+    private static void writeExitInfo(Context context, ApplicationExitInfo exitInfo, String what, File outputFile) {
         try (var writer = new FileWriter(outputFile, false)) {
             writer.write("Hydralum Exit Log:\n");
+            writer.write("What happened: " + what + "\n");
             writer.write(buildDeviceData(context));
             writer.write("=".repeat(50) + "\n");
             writer.write(exitInfo.toString() + "\n");
+            writer.write(gameLog(exitInfo.getTimestamp()));
+            if (what.equals(OUT_OF_MEMORY)) return;
 
             // ApplicationExitInfo does NOT provide trace streams for REASON_CRASH (Java exceptions)
             if (exitInfo.getReason() == ApplicationExitInfo.REASON_CRASH) {

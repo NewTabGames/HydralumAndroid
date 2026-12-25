@@ -158,3 +158,16 @@ File.WriteAllText(RecordedPath, JsonSerializer.Serialize(_recorded, new JsonSeri
 # (Shared/LobbyInfo.cs). Malum's own text is still put together, but not used.
 if (!CheatToggles.seeLobbyInfo) return;	if (!CheatToggles.seeLobbyInfo) { HydralumAndroidLobbyInfo.Hide(__instance); return; }
 __instance.capacity.text = $"<size=40%>	HydralumAndroidLobbyInfo.Show(__instance, platform, lobbyTime); _ = $"<size=40%>
+
+# Saving settings: off the game's own thread, and whole. A phone that closes the game halfway used to leave half a file.
+File.WriteAllText(configLocation, configString);	if (File.Exists(configLocation)) HydralumAndroid.Hydra.BackgroundFile.Write(configLocation, () => configString); else File.WriteAllText(configLocation, configString);
+using var writer = new StreamWriter(path);	using var writer = new HydralumAndroid.Malum.BackgroundFile.Writer(path);
+
+# Less work on every frame (Shared/Seldom.cs):
+MalumESP.VentESPCheat();	if (CheatToggles.ventEsp || HydralumAndroid.Malum.Seldom.Vents()) MalumESP.VentESPCheat();
+MinimapHandler.TrackPositions();	if (HydralumAndroid.Malum.Seldom.Map()) MinimapHandler.TrackPositions();
+KeyCode keyCode = (KeyCode)Enum.Parse(typeof(KeyCode), keyCodeStr, true);	KeyCode keyCode = HydralumAndroid.Malum.Seldom.Key(keyCodeStr);
+# Nothing to hold back when no cooldown is running, and asking whether a player can move is slow.
+if (!globalBusy && CooldownTimer.CanAct(pc)) continue;	if (_shapeshiftReady.Count + _vanishReady.Count + _ventReady.Count == 0 || (!globalBusy && CooldownTimer.CanAct(pc))) continue;
+# Name tags: about 5 times a second instead of 10, and not everyone's on the same frame.
+state.Next = now + NametagInterval;	state.Next = now + NametagInterval * (1.6f + (key.ToInt64() >> 6 & 7) * 0.1f);

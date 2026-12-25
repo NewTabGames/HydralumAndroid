@@ -40,6 +40,8 @@ internal static class AccountLogin
     private static string audience = "";
     private static string email = "";
     private static bool loaded;
+    private static long nextLook;
+    private static DateTime seen;         // when the file in use was written
     private static bool used, pasted;      // since the game was started
 
     // The app says where. Older versions of it don't.
@@ -79,9 +81,9 @@ internal static class AccountLogin
         }
     }
 
-    internal static bool HasUsableToken => token != null && Remaining > TimeSpan.FromSeconds(60);
+    internal static bool HasUsableToken => HasToken && Remaining > TimeSpan.FromSeconds(60);
     internal static TimeSpan Remaining => expiresUnix == 0 ? TimeSpan.Zero : DateTimeOffset.FromUnixTimeSeconds(expiresUnix) - DateTimeOffset.UtcNow;
-    internal static bool HasToken => token != null;
+    internal static bool HasToken { get { Load(); return token != null; } }
     internal static string Email => email;
     internal static bool Used => used;
     // One line for the touch menu's sign-in row.
@@ -128,16 +130,25 @@ internal static class AccountLogin
     internal static void SignOut()
     {
         token = null; expiresUnix = 0; audience = ""; email = "";
+        seen = default;
         try { if (File.Exists(StorePath)) File.Delete(StorePath); } catch { }
     }
 
     private static void Load()
     {
-        if (loaded) return;
-        loaded = true;
+        if (loaded && Environment.TickCount64 < nextLook) return;
+        nextLook = Environment.TickCount64 + 1000;
         try
         {
-            if (!File.Exists(StorePath)) return;
+            // The app can save a new one while the game is open (shared from the browser)
+            DateTime written = File.Exists(StorePath) ? File.GetLastWriteTimeUtc(StorePath) : default;
+            if (loaded && written == seen) return;
+            bool again = loaded;
+            loaded = true;
+            seen = written;
+            token = null; expiresUnix = 0; audience = ""; email = "";
+            if (written == default) return;
+            if (again) { pasted = true; used = false; }
             string jwt = File.ReadAllText(StorePath).Trim();
             if (TryParse(jwt, out long exp, out string aud, out string mail, out _))
             {
@@ -156,6 +167,7 @@ internal static class AccountLogin
         {
             Directory.CreateDirectory(Path.GetDirectoryName(StorePath));
             File.WriteAllText(StorePath, token ?? "");
+            seen = File.GetLastWriteTimeUtc(StorePath);
         }
         catch (Exception ex)
         {
@@ -276,8 +288,8 @@ internal static class AccountPanel
 
     private const string Steps =
         "1. Tap Open Sign-In and sign in on Innersloth's site.\n" +
-        "2. Copy the address of the page you end up on.\n" +
-        "3. Tap Paste & Save, then Close Game and start it again from the Hydralum app.";
+        "2. After signing in, copy the page's URL and tap Paste & Save here, or tap Share in the browser's menu, then Hydralum.\n" +
+        "3. Tap Close Game, then start it again from the Hydralum app.";
 
     internal static void Draw(float u)
     {
@@ -337,7 +349,7 @@ internal static class AccountPanel
         if (Button(new Rect(x, y, bw, bh), "Open Sign-In", button))
         {
             Application.OpenURL(AccountLogin.SignInUrl);
-            status = "Sign in, copy the page address, then come back and tap Paste & Save.";
+            status = "Sign in, then copy the page's URL and tap Paste & Save, or share the page to Hydralum.";
         }
         if (Button(new Rect(x + bw + gap, y, bw, bh), "Paste & Save", button))
         {

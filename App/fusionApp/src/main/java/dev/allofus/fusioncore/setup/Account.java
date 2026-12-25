@@ -13,6 +13,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * The player's own Innersloth sign-in, saved before the game starts. The game reads the same file: see Shared/AccountLogin.cs,
@@ -66,10 +68,8 @@ public final class Account {
     static Saved save(File file, String pasted) throws Refused, IOException {
         String text = pasted == null ? "" : pasted.trim();
         if (text.isEmpty()) throw new Refused("Nothing to paste. Copy the page address from your browser first.");
-        String small = text.toLowerCase(Locale.ROOT);
-        if (small.startsWith("http://") || small.startsWith("https://")) text = fromAddress(Uri.parse(text));
-        Saved saved = parse(text);
-        if (!saved.works()) throw new Refused("That sign-in has already expired. Sign in again and copy the new address.");
+        text = find(text);
+        Saved saved = check(text);
 
         File part = new File(file.getPath() + ".part");
         try (FileOutputStream out = new FileOutputStream(part)) {
@@ -86,6 +86,27 @@ public final class Account {
         return saved;
     }
 
+    /** The sign-in in what was pasted or shared. Some browsers put the page's title in front of the address. */
+    static String find(String text) throws Refused {
+        Matcher addresses = Pattern.compile("https?://\\S+", Pattern.CASE_INSENSITIVE).matcher(text);
+        Refused why = null;
+        while (addresses.find()) {
+            try {
+                return fromAddress(Uri.parse(addresses.group()));
+            } catch (Refused e) {
+                if (why == null) why = e;
+            }
+        }
+        if (why != null) throw why;
+        return text.trim();
+    }
+
+    static Saved check(String signIn) throws Refused {
+        Saved saved = parse(signIn);
+        if (!saved.works()) throw new Refused("That sign-in has already expired. Sign in again and use the new page.");
+        return saved;
+    }
+
     static void signOut(File file) throws IOException {
         if (!file.delete() && file.exists()) throw new IOException("The sign-in could not be removed");
     }
@@ -93,7 +114,7 @@ public final class Account {
     private static String fromAddress(Uri page) throws Refused {
         String host = page.getHost() == null ? "" : page.getHost().toLowerCase(Locale.ROOT);
         if (!host.equals("innersloth.com") && !host.endsWith(".innersloth.com")) {
-            throw new Refused("That address isn't from innersloth.com. Copy the address of the page you end up on after signing in.");
+            throw new Refused("That address isn't from innersloth.com. Use the page you end up on after signing in.");
         }
         for (String name : new String[]{"id_token", "token", "access_token"}) {
             for (String part : new String[]{page.getEncodedFragment(), page.getEncodedQuery()}) {
@@ -101,7 +122,7 @@ public final class Account {
                 for (String pair : part.split("&")) if (pair.startsWith(name + "=")) return Uri.decode(pair.substring(name.length() + 1));
             }
         }
-        throw new Refused("That address has no sign-in in it. Finish signing in first, then copy the address.");
+        throw new Refused("That address has no sign-in in it. Finish signing in first, then use the page you end up on.");
     }
 
     // Only what is needed to show it. Innersloth's servers check if it's real.

@@ -26,8 +26,12 @@ To update, install the new APK over the old one.
 ### Free Chat
 
 1. In Hydralum, before you start the game, tap **Sign In**, then **Open Sign-In**, and sign in.
-2. Copy the address of the page you end up on. Never share it, it can let people into your account.
-3. Go back to Hydralum, tap **Paste & Save**, and start the game.
+2. After signing in, do one of these:
+   - Copy the page's URL, go back to Hydralum and tap **Paste & Save**.
+   - Or tap **Share** in the browser's menu, then **Hydralum**.
+3. Start the game.
+
+Never send that URL to anyone, it can let people into your account.
 
 A sign-in lasts about an hour. Hydralum shows when you need a new one.
 

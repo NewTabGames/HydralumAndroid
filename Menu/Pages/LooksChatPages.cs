@@ -137,14 +137,6 @@ internal static class LooksChatPages
 
     private static string OutfitColor(int id) => id >= 0 && id < ColorNamesOf.ColorNames.Length ? ColorNamesOf.ColorNames[id] : $"Color {id}";
 
-    // Names to pick from, for people who'd rather not type.
-    private static Page NamesPage(Action<string> pick) => new("Name", p =>
-    {
-        foreach (string name in ColorNamesOf.PresetTemplates) { string it = name; p.Option(it, () => false, () => pick(it)); }
-    });
-
-    private static readonly Page SaveNames = NamesPage(n => outfitName = n), RenameNames = NamesPage(n => rename = n);
-
     private static void Paste(Action<string> into)
     {
         string copied = GUIUtility.systemCopyBuffer;
@@ -168,7 +160,6 @@ internal static class LooksChatPages
 
         p.Heading("Rename");
         p.Text("New Name", () => rename, v => rename = v, 32);
-        p.Link("Pick a Name", RenameNames);
         p.Action("Rename", "Rename", () =>
         {
             if (rename.Trim().Length == 0) { MenuPlugin.Window.Say("Type a name first."); return; }
@@ -188,7 +179,6 @@ internal static class LooksChatPages
     {
         p.Heading("Save current outfit");
         p.Text("Name", () => outfitName, v => outfitName = v, 32);
-        p.Link("Pick a Name", SaveNames);
         p.Action("Name From", "Color", () =>
         {
             int color = 0;

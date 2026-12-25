@@ -1,9 +1,10 @@
 // Saves files without the game waiting for the phone's storage, which can take long enough to see. Hydra and Malum save
-// their player lists through this during a match (see rewrite-rules.txt).
+// their settings, and their player lists during a match, through this (see rewrite-rules.txt).
 
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 
 #if HYDRA
@@ -41,13 +42,53 @@ internal static class BackgroundFile
                 if (path == null) { running = false; return; }
                 waiting.Remove(path);
             }
-            try
+            for (int attempt = 1; attempt <= 3; attempt++)
             {
-                string next = path + ".new";        // a phone that closes the game halfway leaves the old file whole
-                File.WriteAllText(next, text());
-                File.Move(next, path, true);
+                try
+                {
+                    string next = path + ".new";        // a phone that closes the game halfway leaves the old file whole
+                    File.WriteAllText(next, text());
+                    File.Move(next, path, true);
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    if (attempt == 3) AndroidBoot.Log.LogWarning($"Saving {Path.GetFileName(path)}: {ex.Message}");
+                    else Thread.Sleep(20 * attempt);        // something else may be reading it
+                }
             }
-            catch (Exception ex) { AndroidBoot.Log.LogWarning($"Saving {Path.GetFileName(path)}: {ex.Message}"); }
+        }
+    }
+
+    // Before a file is read again, or the phone puts the game away. Half a second at most.
+    internal static void Finish()
+    {
+        for (int i = 0; i < 100; i++)
+        {
+            lock (waiting) if (!running) return;
+            Thread.Sleep(5);
+        }
+    }
+
+    // In place of a StreamWriter: saves once everything is written. A new file is there at once, because the lists of
+    // configs and profiles are read from the folder right after one is made.
+    internal sealed class Writer : StringWriter
+    {
+        private readonly string path;
+        private bool done;
+
+        internal Writer(string path) => this.path = path;
+
+        protected override void Dispose(bool disposing)
+        {
+            if (!done)
+            {
+                done = true;
+                string text = ToString();
+                if (File.Exists(path)) BackgroundFile.Write(path, () => text);
+                else File.WriteAllText(path, text);
+            }
+            base.Dispose(disposing);
         }
     }
 }

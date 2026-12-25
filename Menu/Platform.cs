@@ -27,12 +27,16 @@ internal static class Platform
     private static ConfigEntry<float> size, textSize, floatX, floatY, pillX, pillY, stripX, stripY;
     private static ConfigEntry<string> theme;
     private static ConfigEntry<MenuType> menuType, touchType;
-    private static ConfigEntry<bool> rainbow, transparent, oldClear, rounded, oldPill, dtlsDone, offDone, highRefresh, turnedOnFps, otherSize;
+    private static ConfigEntry<string> fontName;
+    private static ConfigEntry<bool> fontTrying;
+    private static ConfigEntry<bool> rainbow, transparent, oldClear, rounded, oldPill, dtlsDone, offDone, autoLoadDone, findLag, highRefresh, turnedOnFps, otherSize;
     private static ConfigEntry<int> resolution, limitBefore, gameHeight;
-    private static ConfigEntry<string> nameBefore;
+    private static ConfigEntry<string> nameBefore, killText;
 
     // Your own name, kept while an invisible one is on so it can be put back
     internal static string NameBefore { get => nameBefore.Value; set => nameBefore.Value = value; }
+
+    internal static string KillText { get => killText.Value ?? ""; set => killText.Value = value; }
 
     private static ConfigFile file;
     internal static void ReadAgain() => file.Reload();
@@ -41,8 +45,11 @@ internal static class Platform
     {
         file = config;
         nameBefore = config.Bind("Name", "Before", "", "Your name from before Invisible Name was used");
-        size = config.Bind("Menu", "Size", 0.72f, new ConfigDescription("How big the menu is drawn", new AcceptableValueRange<float>(0.7f, 1.14f)));
+        killText = config.Bind("Game", "KillButtonText", "", "Your own word on the KILL button, or empty for the game's");
+        size = config.Bind("Menu", "Size", 0.72f, new ConfigDescription("How big the menu is drawn", new AcceptableValueRange<float>(0.45f, 1.14f)));
         textSize = config.Bind("Menu", "TextSize", 1f, new ConfigDescription("How big the text is, on top of Size", new AcceptableValueRange<float>(0.7f, 1.6f)));
+        fontName = config.Bind("Menu", "Font", "", "This menu's font: Minecraft or another one that comes with it, the name of a file in config/Hydralum/Fonts, or empty for the game's own");
+        fontTrying = config.Bind("Menu", "FontTrying", false, "On while a font is loaded, so one that stops the game isn't tried again (filled in by the menu)");
         resolution = config.Bind("Screen", "ResolutionPercent", 0, new ConfigDescription("Percent of your screen's own resolution, 0 = the game's own", new AcceptableValueRange<int>(0, 150)));
         otherSize = config.Bind("Screen", "OtherSizeLeftOn", false, "The game was last drawn in another size than its own (filled in by the menu)");
         gameHeight = config.Bind("Screen", "GameHeight", 0, "How many pixels high the game draws by itself (filled in by the menu)");
@@ -59,6 +66,8 @@ internal static class Platform
         oldClear = config.Bind("Menu", "TransparentSideTabs", true, "Not used any more, see Transparent");
         transparent = config.Bind("Menu", "Transparent", oldClear.Value, "The menu lets the game show through");
         offDone = config.Bind("Start", "OffByDefaultDone", false, "Move In Vents and Replay's Record were switched off once, now that they're off by default (filled in by the menu)");
+        autoLoadDone = config.Bind("Start", "AutoLoadTurnedOn", false, "Malum's Auto Load on Startup was switched on once, so what you saved is back after a restart (filled in by the menu)");
+        findLag = config.Bind("Start", "FindLag", true, "Settings > Lag: times what Hydralum does on every frame");
         dtlsDone = config.Bind("Start", "ForceDtlsTurnedOn", false, "Force DTLS was switched on once, now that it's on by default (filled in by the menu)");
         pillX = config.Bind("Menu", "PillX", 0.5f, "Where the Pill Menu sits (0 = left, 1 = right)");
         pillY = config.Bind("Menu", "PillY", 1f, "Where the Pill Menu sits (0 = bottom, 1 = top)");
@@ -70,6 +79,8 @@ internal static class Platform
 
     internal static float SizeFactor { get => size.Value; set => size.Value = value; }
     internal static float TextFactor { get => textSize.Value; set => textSize.Value = value; }
+    internal static string FontName { get => fontName.Value ?? ""; set => fontName.Value = value; }
+    internal static bool FontTrying { get => fontTrying.Value; set => fontTrying.Value = value; }
     internal static int Resolution { get => resolution.Value; set => resolution.Value = value; }
     internal static int GameHeight { get => gameHeight.Value; set { if (gameHeight.Value != value) gameHeight.Value = value; } }
     internal static bool OtherSize { get => otherSize.Value; set { if (otherSize.Value != value) otherSize.Value = value; } }
@@ -113,6 +124,8 @@ internal static class Platform
     internal static bool Transparent { get => transparent.Value; set => transparent.Value = value; }
     internal static bool Rounded { get => rounded.Value; set => rounded.Value = value; }
     internal static bool OffDone { get => offDone.Value; set => offDone.Value = value; }
+    internal static bool AutoLoadDone { get => autoLoadDone.Value; set => autoLoadDone.Value = value; }
+    internal static bool FindLag { get => findLag.Value; set => findLag.Value = value; }
     internal static bool DtlsDone { get => dtlsDone.Value; set => dtlsDone.Value = value; }
 
     internal static Vector2 FloatingPlace
@@ -134,6 +147,14 @@ internal static class Platform
     }
 
     internal static bool InLobbyOrGame => PlayerControl.LocalPlayer != null;
+
+    // The first main menu is there. Until then the menu's pages stay away from the game: asking for a manager that
+    // doesn't exist yet makes the game create an empty one.
+    internal static bool GameLoaded => gameLoaded || (gameLoaded = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == "MainMenu" || InLobbyOrGame);
+    private static bool gameLoaded;
+
+    // A meeting or the chat is on the screen: both are full of text, which can't be told apart from a see-through menu's.
+    internal static bool TextBehind => MeetingHud.Instance != null || (HudManager.InstanceExists && HudManager.Instance.Chat != null && HudManager.Instance.Chat.IsOpenOrOpening);
 
     internal static void LogError(string message) => Log.LogError(message);
     internal static void LogInfo(string message) => Log.LogInfo(message);
@@ -300,6 +321,23 @@ internal static class Platform
     }
 
     private static float nextFontLook;
+
+    internal static TMP_FontAsset PickFont(TMP_FontAsset game) => Fonts.Current(game);
+
+    // A new font is drawn with TextMeshPro's own shader. The game may not have it under its usual name.
+    internal static void ReadyForFonts(TMP_FontAsset game)
+    {
+        if (ShaderUtilities.ShaderRef_MobileSDF == null) ShaderUtilities.k_ShaderRef_MobileSDF = game.material.shader;
+    }
+
+    internal static void SetFace(TMP_FontAsset font, UnityEngine.TextCore.FaceInfo face) => font.faceInfo = face;
+
+    internal static void AddFallback(TMP_FontAsset font, TMP_FontAsset other)
+    {
+        var others = new Il2CppSystem.Collections.Generic.List<TMP_FontAsset>();
+        others.Add(other);
+        font.fallbackFontAssetTable = others;
+    }
 
     // ---- on-screen keyboard ----------------------------------------------------------------------------------
 

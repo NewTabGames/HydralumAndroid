@@ -18,6 +18,13 @@ internal static class Style
     private static readonly Color solidMuted = Hex(0x9AA0A6), lightMuted = Hex(0xC9CDD1), solidLine = Hex(0x26292D), lightLine = new Color(1f, 1f, 1f, 0.13f);
     private static readonly Color lightControl = new Color(1f, 1f, 1f, 0.2f);     // always lighter than what shows through
 
+    // How much shows through while there's a meeting or the chat behind the menu
+    internal const float OverText = 0.93f;
+
+    // From this Menu size on, the window uses its full share of the screen. Smaller ones make the window smaller too.
+    internal const float FullFrom = 0.72f;
+    internal static float Share => Mathf.Min(1f, Platform.SizeFactor / FullFrom);
+
     internal static Color Page => SeeThrough ? Color.clear : SolidPage;
     internal static Color Rail => SeeThrough ? Color.clear : SolidRail;
     internal static Color Control => SeeThrough ? lightControl : SolidControl;

@@ -151,6 +151,7 @@ internal sealed class MenuWindow
         if (Time.unscaledTime >= nextRefresh || rebuild)
         {
             nextRefresh = Time.unscaledTime + RefreshEvery;
+            TickBacks();
             try { Current.Tick?.Invoke(); }
             catch (Exception ex) { Platform.LogError($"Page {Current.Title}: {ex}"); Current.Tick = null; }
             if (ShownTabs() != barTabs) BuildBar();
@@ -357,7 +358,7 @@ internal sealed class MenuWindow
 
     // ---- layout ----------------------------------------------------------------------------------------------
 
-    private bool LayoutChanged() => Platform.ScreenSize != screen || Platform.SafeArea != safe || Platform.Pill != pill || Platform.SideTabs != side || Platform.Transparent != transparent || Platform.Rounded != Style.Rounded || Platform.TextFactor != textFactor || PickScale() != scale;
+    private bool LayoutChanged() => Platform.ScreenSize != screen || Platform.SafeArea != safe || Platform.Pill != pill || Platform.SideTabs != side || Platform.Transparent != transparent || Platform.Rounded != Style.Rounded || Platform.TextFactor != textFactor || Platform.FontName != fontName || PickScale() != scale;
 
     // Pixels per dp, from the screen's own density. Kept within a range where the menu still fits, because some
     // devices and emulators report a wrong density.
@@ -368,10 +369,39 @@ internal sealed class MenuWindow
         return Mathf.Clamp(dpi / 160f, height / 700f, height / 360f) * Platform.SizeFactor;
     }
 
+    // What lets the game show through. During a meeting or with the chat open that's text, so nearly nothing does then.
+    private readonly List<Image> backs = new();
+    private bool overText;
+    private float panelHeight;
+
+    private void TickBacks()
+    {
+        if (!transparent || Platform.TextBehind == overText) return;
+        overText = !overText;
+        foreach (Image back in backs)
+        {
+            Color now = back.rectTransform == strip || back.rectTransform == bar ? Style.Strip : Style.Behind;
+            if (overText) now.a = Style.OverText;
+            back.color = now;
+        }
+    }
+
     private bool FindFont()
     {
-        Kit.Font = Platform.FindFont();
-        return Kit.Font != null;
+        gameFont = Platform.FindFont();
+        if (gameFont == null) return false;
+        UseFont();
+        return true;
+    }
+
+    private TMP_FontAsset gameFont;
+    private string fontName = "";
+
+    private void UseFont()
+    {
+        Kit.Font = Platform.PickFont(gameFont);
+        Kit.ForgetSizes();
+        fontName = Platform.FontName;       // after, because one that doesn't work goes back to the normal one
     }
 
     private void BuildAll()
@@ -392,6 +422,8 @@ internal sealed class MenuWindow
         tabsKey = null;
         waiting = null;
         shown = null;
+        backs.Clear();
+        overText = false;
         screen = Platform.ScreenSize;
         safe = Platform.SafeArea;
         if (Platform.Pill && !pill) { opened.Clear(); query ??= ""; }
@@ -404,6 +436,7 @@ internal sealed class MenuWindow
         gap = Style.Rounded ? 8f : 0f;
         if (!side) browsing = false;
         textFactor = Platform.TextFactor;
+        if (Platform.FontName != fontName) UseFont();
         scale = PickScale();
 
         root = Kit.Rect("HydralumMenu", null);
@@ -440,7 +473,9 @@ internal sealed class MenuWindow
         panel.offsetMin = Vector2.zero;
         panel.offsetMax = Vector2.zero;
         panel.anchoredPosition = new Vector2(-(margin - fill + gap), 0);
-        panel.sizeDelta = new Vector2(width + fill, -gap * 2);
+        panelHeight = (screen.y / scale - gap * 2) * Style.Share;
+        panel.sizeDelta = new Vector2(width + fill, panelHeight - screen.y / scale);
+        backs.Add(back);
 
         RectTransform inside = Kit.Rect("Inside", panel);
         Kit.Fill(inside, 0, 0, fill, 0);
@@ -528,6 +563,7 @@ internal sealed class MenuWindow
             Image stripBack = Kit.Box("Strip", panel, Style.Strip, true);
             Kit.Round(stripBack, Style.PanelRadius);
             strip = stripBack.rectTransform;
+            backs.Add(stripBack);
             Kit.Fill(strip);
         }
         else
@@ -535,12 +571,14 @@ internal sealed class MenuWindow
             Image back = Kit.Box("Bar", panel, Style.Strip, true);
             Kit.MakeRound(back, Style.Bar);
             bar = back.rectTransform;
+            backs.Add(back);
             Kit.Fill(bar);
         }
 
         Image bodyBack = Kit.Box("Results", panel, Style.Behind, true);
         Kit.Round(bodyBack, Style.PanelRadius);
         body = bodyBack.rectTransform;
+        backs.Add(bodyBack);
         viewport = Kit.Box("Page", body, Style.Over(Style.Page), true).rectTransform;
         viewport.gameObject.AddComponent<RectMask2D>();
         content = Kit.Rect("Rows", viewport);
@@ -675,7 +713,7 @@ internal sealed class MenuWindow
     private void SizeBody(float height)
     {
         Rect free = PillRoom;
-        float x = panel.anchoredPosition.x, y, most = screen.y / scale * 0.62f;
+        float x = panel.anchoredPosition.x, y, most = screen.y / scale * 0.62f * Style.Share;
         wanted = height;
         if (side)
         {
@@ -839,7 +877,7 @@ internal sealed class MenuWindow
         }
 
         // All categories fit without scrolling: on short screens they shrink a little.
-        float height = Mathf.Clamp((screen.y / scale - gap * 2 - Style.Bar - (Style.Rounded ? 4f : 0f)) / categories.Count, 26f, 52f);
+        float height = Mathf.Clamp((panelHeight - Style.Bar - (Style.Rounded ? 4f : 0f)) / categories.Count, 26f, 52f);
         float y = Style.Bar - height;
         foreach (Category c in categories)
         {
@@ -1452,7 +1490,7 @@ internal sealed class MenuWindow
     private Rect PanelPixels()
     {
         float width = panel.sizeDelta.x * scale, at = panel.anchoredPosition.x * scale;
-        return new Rect(screen.x - width + at, gap * scale, width, screen.y - gap * 2 * scale);
+        return new Rect(screen.x - width + at, (screen.y - panelHeight * scale) / 2f, width, panelHeight * scale);
     }
 
     // ---- touch input -----------------------------------------------------------------------------------------

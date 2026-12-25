@@ -22,10 +22,11 @@ public class MenuPlugin : BasePlugin
     public override void Load()
     {
         Platform.Log = Log;
+        Errors.Start();
         Platform.Bind(Config);
 
         Window = new MenuWindow(MenuPages.All());
-        Window.HideFloating = () => OldMenus.AnyOpen || SignIn.IsOpen;
+        Window.HideFloating = () => !Platform.GameLoaded || OldMenus.AnyOpen || SignIn.IsOpen;
         Window.OpenPc = OldMenus.Open;
         HydraShared.PickMenuType = MalumShared.PickMenuType = OldMenus.PickType;
         ScreenTools.Say = message => Window.Say(message);
@@ -80,20 +81,30 @@ public class MenuDriver : MonoBehaviour
 
     private static void Log(string message) => Platform.Log.LogInfo(message);
 
+    // Swiping the game away comes after this, and would stop a save that is still being written.
+    private void OnApplicationPause(bool away)
+    {
+        if (!away || !started || removed) return;
+        try { Saving.Finish(); }
+        catch (Exception ex) { Platform.LogError($"Saving: {ex}"); }
+    }
+
     private void Update()
     {
         try
         {
             if (removed) return;
             Smooth.FrameStart();
-            if (global::MalumMenu.MalumMenu.isPanicked) { removed = true; MenuPlugin.Window.Remove(); if (Platform.HighRefresh) RefreshRate.Ask(false); ScreenTools.Restore(); return; }
+            if (global::MalumMenu.MalumMenu.isPanicked) { removed = true; KillLabel.Restore(); MenuPlugin.Window.Remove(); if (Platform.HighRefresh) RefreshRate.Ask(false); ScreenTools.Restore(); return; }
             if (!started)
             {
                 started = true;
                 Platform.StartTheme();
                 if (!Platform.Pc) OldMenus.CloseSmall();
+                Saving.Start();
                 DtlsOnce();
                 OffOnce();
+                Lag.On = Platform.FindLag;
                 Log($"Screen: {Screen.width}x{Screen.height}, phone {Platform.DisplaySize.x}x{Platform.DisplaySize.y}, density {Platform.Dpi}");
                 if (Platform.HighRefresh && RefreshRate.Ask(true)) global::MalumMenu.CheatToggles.unlockFps = true;
             }
@@ -108,13 +119,14 @@ public class MenuDriver : MonoBehaviour
                 Log($"Update required: {MenuPlugin.Window.UpdateTo}");
             }
             TouchExtras.Tick();
+            KillLabel.Tick();
             HostTools.Tick();
             LookTools.Tick();
             SignIn.Tick();
             EditedFiles.Tick();
             Smooth.Tick(MenuPlugin.Window.UpdateTo != null);
             if (Smooth.Preparing && !MenuPlugin.Window.IsOpen && LobbyBehaviour.Instance == null && ShipStatus.Instance == null) Smooth.Prepare();
-            else if (ShipStatus.Instance == null && (MenuPlugin.Window.IsOpen || LobbyBehaviour.Instance == null)) MenuPlugin.Window.MakeAhead(4f);
+            else if (Platform.GameLoaded && ShipStatus.Instance == null && (MenuPlugin.Window.IsOpen || LobbyBehaviour.Instance == null)) MenuPlugin.Window.MakeAhead(4f);
             Smooth.FrameEnd();
         }
         catch (Exception ex)

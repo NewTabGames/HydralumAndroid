@@ -17,7 +17,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** The configs, logs and lists the menu keeps, for the file editor. Paths count from the BepInEx folder. */
-final class MenuFiles {
+public final class MenuFiles {
     /** One tab. Files the game would miss can't be removed here, only edited: the menu has its own buttons for those. */
     enum Group {
         SHAPES("Shapes", true, true, "config/Hydra/Shapes/*.json"),
@@ -103,7 +103,7 @@ final class MenuFiles {
         return known != null ? known : dot > 0 ? file.getName().substring(0, dot) : file.getName();
     }
 
-    static String hideTokens(String text) {
+    public static String hideTokens(String text) {
         return TOKEN.matcher(text).replaceAll("(sign-in hidden)");
     }
 

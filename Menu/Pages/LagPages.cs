@@ -10,7 +10,7 @@ internal static class LagPages
 
     private static void Finder(PageBuilder p)
     {
-        p.Switch("Find Lag", () => Lag.On, v => Lag.On = v, "Turn it on, play for a bit, then come back here.");
+        p.Switch("Find Lag", () => Lag.On, v => Lag.On = Platform.FindLag = v, "Play for a bit, then come back here.");
 
         p.Heading("What's slow");
         Live(p, () => Lag.GettingReady ? "Getting ready..." : Lag.Verdict);

@@ -360,7 +360,7 @@ public class SetupActivityTest {
         Intent send = sent.getParcelableExtra(Intent.EXTRA_INTENT);
         assertEquals("content", ((android.net.Uri) send.getParcelableExtra(Intent.EXTRA_STREAM)).getScheme());
         String text = Files.readString(new File(app.getCacheDir(), "report/hydralum-report.txt").toPath());
-        assertTrue(text, text.contains("Pixel 9") && text.contains("Error loading [Hydra 2.3.0]") && !text.contains("eyJ"));
+        assertTrue(text, text.contains("Pixel 9") && text.contains(" MB memory, ") && text.contains("Error loading [Hydra 2.3.0]") && !text.contains("eyJ"));
     }
 
     @Test public void troubleIsExplained() throws Exception {
@@ -421,6 +421,75 @@ public class SetupActivityTest {
         shadowOf(app).grantPermissions("android.permission.WRITE_EXTERNAL_STORAGE", "android.permission.READ_EXTERNAL_STORAGE");
         back();
         has("Start Among Us");
+    }
+
+    private void closed(long when, int reason, int status, int importance) {
+        shadowOf(app.getSystemService(android.app.ActivityManager.class)).addApplicationExitInfo(ShadowActivityManager.ApplicationExitInfoBuilder.newBuilder()
+                .setProcessName(app.getPackageName()).setPid(7).setTimestamp(when).setReason(reason).setStatus(status).setImportance(importance).build());
+    }
+
+    private static final int LOW = android.app.ApplicationExitInfo.REASON_LOW_MEMORY, SIGNAL = android.app.ApplicationExitInfo.REASON_SIGNALED;
+
+    private void outOfMemory(String name) throws Exception {
+        game("2026.12.1", "arm64");
+        AllFiles.on = (true);
+        closed(1000, LOW, 0, 100);      // long before this start
+        open();
+        tap("Start Among Us");
+        open();
+        has("It stopped before the menu loaded");
+        closed(System.currentTimeMillis() + 1, LOW, 0, 100);
+        back();
+        has("ran out of memory", "before the menu loaded", "Share Report", "Start Among Us");
+        noCut(screen.get().findViewById(android.R.id.content));
+        shot(name);
+    }
+    @Test public void outOfMemoryIsExplained() throws Exception { outOfMemory("18-memory"); }
+    @Test @Config(qualifiers = "w320dp-h480dp-hdpi") public void outOfMemorySmallBigText() throws Exception { RuntimeEnvironment.setFontScale(1.5f); outOfMemory("18-memory-small"); }
+
+    @Test public void outOfMemoryWhilePlaying() throws Exception {
+        game("2026.12.1", "arm64");
+        AllFiles.on = (true);
+        open();
+        tap("Start Among Us");
+        Files.writeString(new File(bepInEx, "LogOutput.log").toPath(), "Hydralum Menu ready\n");
+        closed(System.currentTimeMillis() + 1, LOW, 0, 400);        // in the background that's normal
+        open();
+        has("The menu loaded");
+        assertNull(find("memory"));
+        closed(System.currentTimeMillis() + 2, SIGNAL, 9, 100);      // a phone that doesn't say why
+        back();
+        has("Later the phone ran out of memory");
+        assertNull(find("Share Report"));
+    }
+
+    @Test public void crashesAreSavedOnceAndExplained() throws Exception {
+        game("2026.12.1", "arm64");
+        AllFiles.on = (true);
+        open();
+        tap("Start Among Us");
+        Files.writeString(new File(bepInEx, "LogOutput.log").toPath(), "Hydralum Menu ready\n[Error  :   Hydra] the last words eyJhbGciOiJIUzI1.eyJzdWIiOiIx.abc\n");
+        long at = System.currentTimeMillis() + 1;
+        closed(at, android.app.ApplicationExitInfo.REASON_CRASH_NATIVE, 11, 100);
+        closed(at + 1, LOW, 0, 400);      // the app in the background
+        File folder = bepInEx.getParentFile().getParentFile(), saved = new File(folder, "exit_info_" + at + ".txt");
+        for (int i = 1; i <= 12; i++) Files.writeString(new File(folder, "exit_info_" + i + ".txt").toPath(), "old");
+        open();
+        has("Later: The game crashed.", "Share Report");
+        noCut(screen.get().findViewById(android.R.id.content));
+        shot("19-crashed");
+        String text = Files.readString(saved.toPath());
+        assertTrue(text, text.contains("What happened: The game crashed.\n") && text.contains("the last words") && !text.contains("eyJ"));
+        assertEquals(10, dev.allofus.fusioncore.tools.CrashDetector.saved(folder).length);
+        assertTrue(saved.setLastModified(5_000_000));
+        open();
+        assertEquals(5_000_000, saved.lastModified());
+        tap("Start Among Us");
+        Files.writeString(new File(bepInEx, "LogOutput.log").toPath(), "Hydralum Menu ready\n");
+        Thread.sleep(20);
+        open();
+        assertNull(find("crashed"));
+        assertNull(find("Share Report"));
     }
 
     @Test public void failedStartSaysWhy() throws Exception {
@@ -645,6 +714,74 @@ public class SetupActivityTest {
     @Test public void signInBeforeTheGame() throws Exception { signInBeforeTheGame(""); }
     @Test @Config(qualifiers = "w891dp-h411dp-land-xhdpi") public void signInOnItsSide() throws Exception { signInBeforeTheGame("-side"); }
     @Test @Config(qualifiers = "w320dp-h480dp-hdpi") public void signInSmallBigText() throws Exception { RuntimeEnvironment.setFontScale(1.5f); signInBeforeTheGame("-small"); }
+
+    private android.app.Activity share(String text) {
+        Intent intent = new Intent(Intent.ACTION_SEND).setType("text/plain").setClass(app, ShareSignInActivity.class);
+        if (text != null) intent.putExtra(Intent.EXTRA_TEXT, text);
+        var one = org.robolectric.Robolectric.buildActivity(ShareSignInActivity.class, intent).setup().get();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertNull("kept what was shared", one.getIntent().getExtras());
+        return one;
+    }
+    @Test public void signInIsSharedFromTheBrowser() throws Exception {
+        AllFiles.on = (true);
+        game("2026.12.1", "arm64");
+        var found = app.getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_SEND).setType("text/plain").addCategory(Intent.CATEGORY_DEFAULT).setPackage(app.getPackageName()), 0);
+        assertEquals(1, found.size());
+        assertEquals(ShareSignInActivity.class.getName(), found.get(0).activityInfo.name);
+
+        File file = Account.file(app);
+        String me = ",\"email\":\"me@example.com\"", good = token(50, me), page = "https://accounts.innersloth.com/account-management?store=google&token=";
+        // Some browsers put the title in front of the address, or quotes around part of the page
+        for (String s : new String[]{page + good + "&mergeId=1", "Among Us Account Management\n" + page + good, "Among Us Account Management - " + page + good + "&mergeId="}) {
+            assertTrue(share(s).isFinishing());
+            assertEquals(good, Files.readString(file.toPath()));
+            Intent next = shadowOf(app).getNextStartedActivity();
+            assertEquals(SetupActivity.class.getName(), next.getComponent().getClassName());
+            assertEquals("", next.getStringExtra(SetupActivity.EXTRA_ACCOUNT));
+            assertFalse(next.toUri(0).contains(good));
+            assertTrue(file.delete());
+        }
+        for (String s : new String[]{"hello", "https://example.com/?token=" + good, "https://accounts.innersloth.com/", page + token(-5, me)}) {
+            assertTrue(share(s).isFinishing());
+            assertFalse(file.exists());
+            assertTrue(shadowOf(app).getNextStartedActivity().getStringExtra(SetupActivity.EXTRA_ACCOUNT).length() > 10);
+        }
+        assertTrue(share(null).isFinishing());
+        assertNull(shadowOf(app).getNextStartedActivity());
+
+        // The same account again just renews it. Another one asks first.
+        share(page + good);
+        String newer = token(58, me), other = token(58, ",\"email\":\"other@example.com\"");
+        share(page + newer);
+        assertEquals(newer, Files.readString(file.toPath()));
+        for (int which : new int[]{android.content.DialogInterface.BUTTON_NEGATIVE, android.content.DialogInterface.BUTTON_POSITIVE}) {
+            var one = share(page + other);
+            assertFalse(one.isFinishing());
+            assertEquals(newer, Files.readString(file.toPath()));
+            var ask = (android.app.AlertDialog) org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            assertTrue(ask.isShowing());
+            ask.getButton(which).performClick();
+            shadowOf(Looper.getMainLooper()).idle();
+            assertTrue(one.isFinishing());
+        }
+        assertEquals(other, Files.readString(file.toPath()));
+    }
+    @Test public void sharedSignInIsShownInTheApp() throws Exception {
+        AllFiles.on = (true);
+        game("2026.12.1", "arm64");
+        for (String wrong : new String[]{"", "That address has no sign-in in it."}) {
+            var one = org.robolectric.Robolectric.buildActivity(SetupActivity.class, new Intent().putExtra(SetupActivity.EXTRA_ACCOUNT, wrong)).setup();
+            shadowOf(Looper.getMainLooper()).idle();
+            var dialog = ShadowAlertDialog.getLatestAlertDialog();
+            assertTrue(dialog.isShowing());
+            assertNotNull(find(dialog.getWindow().getDecorView(), "Or tap Share in the browser's menu, then Hydralum."));
+            if (!wrong.isEmpty()) assertNotNull(find(dialog.getWindow().getDecorView(), wrong));
+            noCut(dialog.getWindow().getDecorView());
+            dialog.dismiss();
+            one.pause().stop().destroy();
+        }
+    }
 
     @Test public void expiredSignInIsShown() throws Exception {
         AllFiles.on = (true);

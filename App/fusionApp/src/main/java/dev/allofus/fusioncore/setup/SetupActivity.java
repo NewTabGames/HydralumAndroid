@@ -1,7 +1,9 @@
 package dev.allofus.fusioncore.setup;
 
 import android.Manifest;
+import android.app.ActivityManager;
 import android.app.AlertDialog;
+import android.app.ApplicationExitInfo;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -68,6 +70,7 @@ import dev.allofus.fusioncore.tools.Utilities;
 public class SetupActivity extends AppCompatActivity {
     public static final String GAME = "com.innersloth.spacemafia";
     public static final String EXTRA_ERROR = "start_error";
+    static final String EXTRA_ACCOUNT = "account";
     private static final String TAG = "HydralumSetup";
     private static final String STARTED = "started";
     private static final String ACCOUNT = "Account";
@@ -127,6 +130,8 @@ public class SetupActivity extends AppCompatActivity {
         super.onCreate(state);
         build();
         String error = getIntent().getStringExtra(EXTRA_ERROR);
+        String account = getIntent().getStringExtra(EXTRA_ACCOUNT);
+        if (account != null && state == null) openAccount(account);
         if (error != null && state == null) {
             new AlertDialog.Builder(this).setTitle("The game didn't start").setMessage(error).setPositiveButton("OK", null).show();
         }
@@ -270,15 +275,43 @@ public class SetupActivity extends AppCompatActivity {
         // How the last start went
         long started = getPreferences(MODE_PRIVATE).getLong(STARTED, 0);
         ModFiles.LastStart last = ModFiles.lastStart(new File(bepInEx, "LogOutput.log"), started);
+        String ended = ended(started);
         switch (last.result()) {
-            case LOADED -> r.add(Mark.GOOD, "Last start", "The menu loaded");
+            case LOADED -> {
+                if (ended == null) r.add(Mark.GOOD, "Last start", "The menu loaded");
+                else if (ended.equals(CrashDetector.OUT_OF_MEMORY)) r.add(Mark.WARN, "Last start", "The menu loaded. Later the phone ran out of memory, so Android closed the game. Closing other apps helps.");
+                else {
+                    r.add(Mark.WARN, "Last start", "The menu loaded. Later: " + ended + " Share the report below.");
+                    r.trouble = true;
+                }
+            }
             case PLUGIN_FAILED -> r.add(Mark.WARN, "Last start", last.plugin() + " didn't load. Share the report below.");
-            case STOPPED -> r.add(Mark.WARN, "Last start", "It stopped before the menu loaded. Try once more, and if it happens again share the report below.");
+            case STOPPED -> r.add(Mark.WARN, "Last start", CrashDetector.OUT_OF_MEMORY.equals(ended)
+                    ? "The phone ran out of memory, so Android closed the game before the menu loaded. Close your other apps and try again."
+                    : "It stopped before the menu loaded. Try once more, and if it happens again share the report below.");
             case NONE -> {
                 if (r.next == Next.START) r.add(Mark.WAIT, "First start", "");
             }
         }
         if (last.result() == ModFiles.Start.STOPPED || last.result() == ModFiles.Start.PLUGIN_FAILED) r.trouble = true;
+    }
+
+    private String memory() {
+        ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
+        getSystemService(ActivityManager.class).getMemoryInfo(memory);
+        return (memory.totalMem >> 20) + " MB memory, " + (memory.availMem >> 20) + " MB free";
+    }
+
+    /** What ended the game since it was started, in words, or null when it was just closed. */
+    private String ended(long started) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || started <= 0) return null;
+        ActivityManager manager = getSystemService(ActivityManager.class);
+        if (manager == null) return null;
+        for (ApplicationExitInfo exit : manager.getHistoricalProcessExitReasons(getPackageName(), 0, 8)) {
+            String what = exit.getTimestamp() < started ? null : CrashDetector.whatHappened(exit);
+            if (what != null) return what;
+        }
+        return null;
     }
 
     public static boolean isFirstStart(File bepInEx) {
@@ -407,7 +440,8 @@ public class SetupActivity extends AppCompatActivity {
                 : "Signed in. Expires in " + account.minutes() + " min.";
     }
 
-    private void openAccount() {
+    // said: what went wrong with a sign-in shared from the browser, or empty
+    private void openAccount(String wrong) {
         File file = Account.file(this);
         LinearLayout box = column();
         box.setPadding(dp(24), dp(12), dp(24), 0);
@@ -425,8 +459,9 @@ public class SetupActivity extends AppCompatActivity {
         box.addView(email, wide());
         TextView steps = text("""
                 1. Tap Open Sign-In and sign in on Innersloth's site.
-                2. Copy the address of the page you end up on.
-                3. Come back and tap Paste & Save.""", 14, MUTED, false);
+                2. After signing in, do one of these:
+                \u2022 Copy the page's URL, come back and tap Paste & Save.
+                \u2022 Or tap Share in the browser's menu, then Hydralum.""", 14, MUTED, false);
         steps.setPadding(0, dp(12), 0, dp(4));
         box.addView(steps, wide());
 
@@ -464,6 +499,7 @@ public class SetupActivity extends AppCompatActivity {
         said.setPadding(0, dp(10), 0, 0);
         box.addView(said, wide());
         update.run();
+        said.setText(wrong);
 
         ScrollView fits = new ScrollView(this);         // only moves when it doesn't fit
         fits.setVerticalScrollBarEnabled(false);
@@ -594,7 +630,7 @@ public class SetupActivity extends AppCompatActivity {
             if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("No room for the report");
             try (FileOutputStream out = new FileOutputStream(file)) {
                 StringBuilder text = new StringBuilder("Hydralum " + BuildConfig.VERSION_NAME + "\n" + Build.MANUFACTURER + " " + Build.MODEL
-                        + ", Android " + Build.VERSION.RELEASE + ", " + String.join(" ", Build.SUPPORTED_ABIS) + "\n\n");
+                        + ", Android " + Build.VERSION.RELEASE + ", " + String.join(" ", Build.SUPPORTED_ABIS) + ", " + memory() + "\n\n");
                 if (report != null) for (Row row : report.rows) text.append(row.mark()).append("  ").append(row.title()).append(": ").append(row.text()).append('\n');
                 out.write(text.toString().getBytes(StandardCharsets.UTF_8));
                 if (canWrite()) {
@@ -616,11 +652,8 @@ public class SetupActivity extends AppCompatActivity {
     }
 
     private static File newestCrash() {
-        File[] files = Utilities.getExternalFusionCoreDirectory(null, null)
-                .listFiles((dir, name) -> name.startsWith("java_crash_") || name.startsWith("exit_info_"));
-        File newest = null;
-        if (files != null) for (File file : files) if (newest == null || file.lastModified() > newest.lastModified()) newest = file;
-        return newest;
+        File[] files = CrashDetector.saved(Utilities.getExternalFusionCoreDirectory(null, null));
+        return files.length == 0 ? null : files[0];
     }
 
     // The end of a long file says more than its start.
@@ -733,7 +766,7 @@ public class SetupActivity extends AppCompatActivity {
             if (row.title().equals(ACCOUNT)) {
                 TextView change = button(r.account, CONTROL, 14);
                 change.setMinHeight(dp(40));
-                change.setOnClickListener(v -> openAccount());
+                change.setOnClickListener(v -> openAccount(""));
                 LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 at.leftMargin = dp(10);
                 card.addView(change, at);

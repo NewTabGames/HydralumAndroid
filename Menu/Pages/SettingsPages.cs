@@ -27,6 +27,7 @@ internal static class SettingsPages
         new Page("Logging", Logging, () => $"{Lobbies.Entries.Count} {Players.Entries.Count}"),
         LogPages.ConsoleTab(),
         LagPages.Tab(),
+        ErrorPages.ErrorsTab(),
         new Page("Themes", Themes, () => $"{LookTools.Theme} {LookTools.Rainbow} {saved.Count} {gradientCount}") { Tick = ReadSaved },
         LooksChatPages.SpooferTab(),
         new Page("Stuff", Stuff, () => $"{Cheats.fuckPlayer} {PlayerTools.State()}", () => Cheats.showStuffTab),
@@ -36,7 +37,7 @@ internal static class SettingsPages
 
     private static readonly (string name, float factor)[] Sizes =
     {
-        ("Small", 0.72f), ("Normal", 0.88f), ("Large", 1f), ("Extra large", 1.14f)
+        ("Tiny", 0.5f), ("Extra small", 0.6f), ("Small", Style.FullFrom), ("Normal", 0.88f), ("Large", 1f), ("Extra large", 1.14f)
     };
 
     private static readonly (string name, float factor)[] TextSizes =
@@ -68,6 +69,25 @@ internal static class SettingsPages
         foreach (var (name, factor) in TextSizes) p.Option(name, () => name == Nearest(TextSizes, Platform.TextFactor), () => Platform.TextFactor = factor);
     });
 
+    private static readonly Page FontPage = new("Font", p =>
+    {
+        p.Action("Your own font", "Add", () => { if (!Fonts.Add()) Say("Install the newest Hydralum app to add fonts."); }, "Pick a .ttf or .otf file, or a .zip with one in it.");
+        p.Heading("Fonts");
+        p.Option("Normal", () => Platform.FontName == "", () => UseFont(""));
+        foreach (string file in Fonts.Ours.Concat(Fonts.Files))
+        {
+            string it = file;
+            p.Option(Fonts.Name(it), () => Platform.FontName == it, () => UseFont(it));
+        }
+        if (Fonts.Files.Contains(Platform.FontName)) p.Action("Delete This Font", "Delete", () => Fonts.Delete(Platform.FontName)).Sure();
+    }, () => string.Join("/", Fonts.Files) + "/" + Platform.FontName);
+
+    private static void UseFont(string font)
+    {
+        string wrong = Fonts.Choose(font);
+        if (wrong != null) Say(wrong);
+    }
+
     private static string Nearest((string name, float factor)[] sizes, float now) => sizes.OrderBy(s => Math.Abs(s.factor - now)).First().name;
 
     private static void Say(string message) => MenuPlugin.Window.Say(message);
@@ -76,14 +96,15 @@ internal static class SettingsPages
     private static void Menu(PageBuilder p)
     {
         p.Heading("Saving");
-        p.Action("Save all settings", "Save", Save);
+        p.Action("Save all settings", "Save", Save, "Unsaved changes are gone after a restart.");
 
         p.Heading("This menu");
         p.Link("Menu Type", TypePage, () => MenuTypes.First(t => t.type == Platform.Type).name, "In Pill Menu, search for \"Menu Type\" to change back.");
         p.Switch("Transparent", () => Platform.Transparent, v => Platform.Transparent = v);
         p.Switch("Rounded", () => Platform.Rounded, v => Platform.Rounded = v, "Round corners on every menu type.");
-        p.Link("Menu size", SizePage, () => Nearest(Sizes, Platform.SizeFactor), "Everything: text, buttons and rows.");
+        p.Link("Menu size", SizePage, () => Nearest(Sizes, Platform.SizeFactor));
         p.Link("Text size", TextSizePage, () => Nearest(TextSizes, Platform.TextFactor));
+        p.Link("Font", FontPage, () => Fonts.Name(Platform.FontName));
 
         p.Heading("Account");
         p.Action("Innersloth sign-in", "Open", OpenAccount, SignInNote());
@@ -96,6 +117,7 @@ internal static class SettingsPages
         p.Heading("Unload");
         p.Action("Eject Everything", "Eject", () =>
         {
+            Saving.Finish();
             HydraConfig.Eject();
             global::MalumMenu.Utils.Eject();
         }, "Switches it all off and removes the menus until you restart the game.").Sure();
@@ -126,7 +148,7 @@ internal static class SettingsPages
         foreach (string name in HydraConfig.config.configList)
         {
             string it = name;
-            p.Option(it, () => HydraConfig.config.currentConfig == it, () => { HydraConfig.config.LoadConfig(it); Say($"Loaded '{it}'."); });
+            p.Option(it, () => HydraConfig.config.currentConfig == it, () => { Saving.Finish(); HydraConfig.config.LoadConfig(it); Say($"Loaded '{it}'."); });
         }
     }, () => string.Join(",", HydraConfig.config.configList) + HydraConfig.config.currentConfig);
 
@@ -136,7 +158,7 @@ internal static class SettingsPages
         foreach (string name in Profiles.Profiles)
         {
             string it = name;
-            p.Option(it, () => Profiles.CurrentProfile == it, () => { if (Profiles.Load(it)) Say($"Loaded '{it}'."); });
+            p.Option(it, () => Profiles.CurrentProfile == it, () => { Saving.Finish(); if (Profiles.Load(it)) { Saving.Remember(); Say($"Loaded '{it}'."); } });
         }
     }, () => string.Join(",", Profiles.Profiles) + Profiles.CurrentProfile);
 
@@ -164,10 +186,11 @@ internal static class SettingsPages
         p.Text("Name", () => hydraName, s => hydraName = s, 32, "For New and Rename. New picks a name if this is empty.");
         p.Action("New or Rename", "Rename", () =>
         {
+            Saving.Finish();
             if (HydraConfig.config.RenameConfig(HydraConfig.config.currentConfig, hydraName)) { hydraName = ""; Say("Renamed."); }
             else Say(BadName);
         }).Also("New", NewHydraConfig);
-        p.Action("Delete This Config", "Delete", () => { if (!HydraConfig.config.DeleteConfig(HydraConfig.config.currentConfig)) Say("Can't delete the last config."); }).Sure();
+        p.Action("Delete This Config", "Delete", () => { Saving.Finish(); if (!HydraConfig.config.DeleteConfig(HydraConfig.config.currentConfig)) Say("Can't delete the last config."); }).Sure();
         p.Action("Config Files", "Edit", () => System.Diagnostics.Process.Start("explorer.exe", HydraConfig.config.CONFIG_PATH));
 
         p.Heading("Malum profile");
@@ -177,16 +200,17 @@ internal static class SettingsPages
         p.Text("Name", () => malumName, s => malumName = s, 32, "For New and Rename.");
         p.Action("New or Rename", "Rename", () =>
         {
-            if (Profiles.Rename(Profiles.CurrentProfile, malumName)) { malumName = ""; Say("Renamed."); }
+            Saving.Finish();
+            if (Profiles.Rename(Profiles.CurrentProfile, malumName)) { Saving.Remember(); malumName = ""; Say("Renamed."); }
             else Say(BadName);
         }).Also("New", () =>
         {
             if (Profiles.Create(malumName)) { malumName = ""; Say($"Created '{Profiles.CurrentProfile}'."); }
             else Say(BadName);
         });
-        p.Action("Delete This Profile", "Delete", () => Profiles.Delete(Profiles.CurrentProfile)).Sure();
+        p.Action("Delete This Profile", "Delete", () => { Saving.Finish(); if (Profiles.Delete(Profiles.CurrentProfile)) Saving.Remember(); }).Sure();
         p.Action("Profile Files", "Edit", Profiles.OpenFolder);
-        p.Switch("Auto Load on Startup", () => MalumRoot.autoLoadProfile.Value, v => MalumRoot.autoLoadProfile.Value = v);
+        p.Switch("Auto Load on Startup", () => MalumRoot.autoLoadProfile.Value, v => { MalumRoot.autoLoadProfile.Value = v; Saving.Remember(); }, "When off, Malum starts with everything off.");
 
         p.Heading("Extra tabs");
         p.Switch("Show Level Tab", () => Cheats.showLevelTab, v => Cheats.showLevelTab = v, "Adds Self > Level.");
@@ -482,10 +506,6 @@ internal static class SettingsPages
         p.Action("Normal name", "Put back", NormalName);
     });
 
-    private static readonly Page AboutHydraPage = new("About Hydra", p => p.Info(
-        "Hydra is a utility, moderation and trolling menu for playing with friends, and for defending your lobbies from malicious players.\n\n"
-        + "Please don't use it to ruin other people's games. Some of them just want to relax with a game after a long day. Misusing mods can also get your account sanctioned."));
-
     private static void Credit(PageBuilder p, string name, string by, string github, string discord)
         => p.Action(name, "GitHub", () => Application.OpenURL(github), by).Also("Discord", () => Application.OpenURL(discord));
 
@@ -494,13 +514,13 @@ internal static class SettingsPages
         p.Info($"{HydralumAndroidBrand.Name} v{HydralumAndroidBrand.Version}\nMalum v{MalumRoot.malumVersion} · Hydra v{HydraMenu.MyPluginInfo.PLUGIN_VERSION}");
         p.Info("").GetText = () => $"Players online: {HydraMenu.PresenceTracker.GetOnlineCount()}";
         p.Link("Invisible Name", BlankNamePage);
-        p.Link("About Hydra", AboutHydraPage);
 
         p.Heading("Credits & community");
         Credit(p, "Hydralum", "Official Discord and GitHub", "https://github.com/NewTabGames/Hydralum", "https://discord.gg/GBg7hp7qAX");
         Credit(p, "Hydralum Android", "The Android version", "https://github.com/NewTabGames/HydralumAndroid", "https://discord.gg/GBg7hp7qAX");
         Credit(p, "MalumMenu", "by scp222thj & astra1dev", "https://github.com/scp222thj/MalumMenu", "https://discord.gg/MMg8W7T3Cy");
         Credit(p, "Hydra", "by MrDiamond64", "https://github.com/MrDiamond64/Hydra", "https://discord.gg/Yd4WVvxsm6");
+        p.Info("Thanks to Seeker for helping me test the menu!");
         p.Info("MalumMenu and Hydra are both licensed under GPL-3.0.\nThese menus were combined using AI. If you don't like it, don't use it.");
     }
 }

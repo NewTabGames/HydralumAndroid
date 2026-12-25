@@ -20,7 +20,13 @@ val menuFiles = tasks.register<Zip>("menuFiles") {
     val needed = (menuPlugins + menuPatchers).map { menuDlls.resolve(it) }
     doFirst { needed.forEach { check(it.isFile) { "Build the menu first, missing: ${it.name}" } } }
 }
-tasks.named("preBuild") { dependsOn(menuFiles) }
+// What BepInEx otherwise makes on the phone (tools/make-ready-files.ps1). Made from the game, so it isn't in the repo, and
+// a build without it works too: the first start then needs more memory and time.
+val readyMade = tasks.register<Copy>("readyMade") {
+    from(rootDir.resolve("../Others/ready-made")) { include("ready-made.zip") }
+    into(layout.buildDirectory.dir("ready-made-assets"))
+}
+tasks.named("preBuild") { dependsOn(menuFiles, readyMade) }
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
@@ -44,6 +50,7 @@ android {
     compileSdk = 37
 
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("menu-assets").get().asFile)
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("ready-made-assets").get().asFile)
 
     testOptions {
         unitTests {
@@ -66,8 +73,8 @@ android {
         minSdk = 26
         targetSdk = 36
         applicationId = "com.newtabgames.hydralum"     // never change it: phones would see a different app
-        versionCode = 20
-        versionName = "1.0.1"
+        versionCode = 39
+        versionName = "1.1.0"
         buildConfigField("String", "GAME_VERSION", "\"2026.12.1\"")     // the Among Us version the menu is built for
         ndk {
             abiFilters.add("arm64-v8a")
@@ -120,7 +127,8 @@ android {
     }
 
     lint {
-        abortOnError = false
+        checkOnly += "NewApi"       // something Android 8 to 12 don't have only fails on the phone itself
+        fatal += "NewApi"
     }
 }
 

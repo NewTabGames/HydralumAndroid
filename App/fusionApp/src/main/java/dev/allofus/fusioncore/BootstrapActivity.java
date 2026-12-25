@@ -594,6 +594,23 @@ public class BootstrapActivity extends AppCompatActivity {
         return map;
     }
 
+    /** Hydralum: the files of BepInEx's first start, when the app brings them for this version of the game. */
+    private boolean placeReadyMade(Context gameContext, File bepInEx) {
+        try (InputStream files = getAssets().open("ready-made.zip")) {
+            setPhaseStatus(getString(R.string.bootstrap_status_extracting_runtime));
+            long updated = getPackageManager().getPackageInfo(gameContext.getPackageName(), 0).lastUpdateTime;
+            boolean placed = dev.allofus.fusioncore.setup.ReadyMade.place(bepInEx, files,
+                    new File(gameContext.getApplicationInfo().nativeLibraryDir, "libil2cpp.so"), updated);
+            Log.i(TAG, "Ready-made files: " + (placed ? "in place" : "not used"));
+            return placed;
+        } catch (java.io.FileNotFoundException e) {
+            Log.i(TAG, "This build has no ready-made files");
+        } catch (Exception | LinkageError e) {
+            Log.e(TAG, "The ready-made files could not be used", e);
+        }
+        return false;
+    }
+
     private FusionConfig prepareConfig(
             Context appContext,
             Context gameContext,
@@ -610,6 +627,7 @@ public class BootstrapActivity extends AppCompatActivity {
 
         File dataOnSdCard = Utilities.getExternalFusionCoreDirectory(targetPackage, null);
         File bepInExDir = new File(dataOnSdCard, "BepInEx");
+        boolean readyMade = placeReadyMade(gameContext, bepInExDir);
         if (dev.allofus.fusioncore.setup.SetupActivity.isFirstStart(bepInExDir)) {
             runOnMainThread(() -> findViewById(R.id.loadingNote).setVisibility(View.VISIBLE));
         }
@@ -690,6 +708,12 @@ public class BootstrapActivity extends AppCompatActivity {
                     bepInExDir,
                     "config/"
             );
+
+            try {
+                dev.allofus.fusioncore.setup.ReadyMade.keep(new File(bepInExDir, "config/BepInEx.cfg"), readyMade);
+            } catch (IOException e) {
+                Log.e(TAG, "BepInEx will make its files itself", e);
+            }
 
             if (!BACKUP_UNITY_VERSION.equals(version)) {
                 UnityBaseLibraries.resolve(bepInExDir, version);

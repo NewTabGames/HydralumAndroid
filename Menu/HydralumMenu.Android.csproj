@@ -6,7 +6,7 @@
     <AssemblyName>HydralumMenu</AssemblyName>
     <RootNamespace>HydralumMobile</RootNamespace>
     <Product>Hydralum Menu</Product>
-    <Version>1.0.1</Version>
+    <Version>1.1.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <DebugType>embedded</DebugType>
     <!-- CS0436: AndroidBrand.cs is compiled into all three plugins; use this one's copy. -->
@@ -16,6 +16,7 @@
   <ItemGroup>
     <Compile Include="..\Shared\AndroidBrand.cs" Link="AndroidBrand.cs" />
     <EmbeddedResource Include="logo.png" LogicalName="logo.png" />
+    <EmbeddedResource Include="fonts\*.ttf" LogicalName="%(Filename)%(Extension)" />
     <ProjectReference Include="..\Hydra\HydraMenu.Android.csproj" Private="false" />
     <ProjectReference Include="..\Malum\MalumMenu.Android.csproj" Private="false" />
   </ItemGroup>

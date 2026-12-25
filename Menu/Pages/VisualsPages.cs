@@ -100,6 +100,7 @@ internal static class VisualsPages
         p.Switch("Show Clock", () => Cheats.showClock, v => Cheats.showClock = v, "Time and date.");
 
         p.Heading("Game");
+        p.Text("Kill Button Text", () => Platform.KillText, v => Platform.KillText = v, 16, "Only on your own screen.", "KILL");
         p.Switch("Skip Shhh Animation", () => Mods.skipShhhAnimation.Enabled, v => Mods.skipShhhAnimation.Enabled = v);
         p.Switch("Skip Seeker Animation", () => Mods.noSeekerAnimation.Enabled, v => Mods.noSeekerAnimation.Enabled = v);
         p.Switch("Accurate Disconnect Reasons", () => Mods.accurateDisconnectReason.Enabled, v => Mods.accurateDisconnectReason.Enabled = v, "Shows why someone really left.");
