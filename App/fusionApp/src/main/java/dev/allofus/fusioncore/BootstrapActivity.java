@@ -93,12 +93,14 @@ public class BootstrapActivity extends AppCompatActivity {
         // Must run before the managed runtime and Harmony/MonoMod initialize.
         configureRuntimeTempDirectory();
 
-        setContentView(R.layout.activity_bootstrap);
+        setContentView(R.layout.loading_view);
+        getWindow().setStatusBarColor(0xFF17191C);
+        getWindow().setNavigationBarColor(0xFF17191C);
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        statusView = findViewById(R.id.bootstrap_status);
-        progressDetailsView = findViewById(R.id.bootstrap_progress_details);
-        spinnerProgress = findViewById(R.id.bootstrap_progress);
-        downloadProgress = findViewById(R.id.bootstrap_download_progress);
+        statusView = findViewById(R.id.loadingText);
+        progressDetailsView = findViewById(R.id.loadingTime);
+        spinnerProgress = findViewById(R.id.progressBar);
+        downloadProgress = findViewById(R.id.downloadBar);
         setPhaseStatus(getString(R.string.bootstrap_status_preparing));
 
         String targetPackage = getIntent().getStringExtra(EXTRA_TARGET_PACKAGE);
@@ -216,38 +218,6 @@ public class BootstrapActivity extends AppCompatActivity {
         ComponentName launcherComponent = launchIntent.getComponent();
         if (launcherComponent == null) {
             launcherComponent = launchIntent.resolveActivity(getPackageManager());
-        }
-
-        var overrideActivity = FusionSettings.getActivityOverrideForGame(this, targetPackage);
-
-        try {
-            if (!overrideActivity.equals(getString(R.string.settings_automatic))) {
-                var overrideClass = gameContext.getClassLoader().loadClass(overrideActivity);
-
-                if (overrideClass != null) {
-                    launcherComponent = new ComponentName(targetPackage, overrideActivity);
-                    Log.i(TAG, "Using override activity " + overrideActivity);
-                    runOnUiThread(() -> Toast.makeText(
-                            this,
-                            "Using override activity " + overrideActivity,
-                            Toast.LENGTH_LONG
-                    ).show());
-                } else {
-                    Log.i(TAG, "Failed to find override activity " + overrideActivity);
-                    runOnUiThread(() -> Toast.makeText(
-                            this,
-                            "Failed to find override activity.",
-                            Toast.LENGTH_LONG
-                    ).show());
-                }
-            }
-        } catch (Exception e) {
-            runOnUiThread(() -> Toast.makeText(
-                    this,
-                    "Exception when finding override activity.",
-                    Toast.LENGTH_LONG
-            ).show());
-            Log.e(TAG, "Failed to get override activity " + overrideActivity, e);
         }
 
         if (launcherComponent == null) {
@@ -368,7 +338,6 @@ public class BootstrapActivity extends AppCompatActivity {
                 downloadProgress.setProgress(0);
             }
             if (progressDetailsView != null) {
-                progressDetailsView.setVisibility(View.GONE);
                 progressDetailsView.setText("");
             }
         });
@@ -380,7 +349,7 @@ public class BootstrapActivity extends AppCompatActivity {
                 spinnerProgress.setVisibility(View.GONE);
             }
 
-            long progress = Math.max(
+            long progress = totalBytes <= 0 ? 0 : Math.max(
                     0L,
                     Math.min(100L, (downloadedBytes * 100L) / totalBytes)
             );
@@ -640,6 +609,9 @@ public class BootstrapActivity extends AppCompatActivity {
 
         File dataOnSdCard = Utilities.getExternalFusionCoreDirectory(targetPackage, null);
         File bepInExDir = new File(dataOnSdCard, "BepInEx");
+        if (dev.allofus.fusioncore.setup.SetupActivity.isFirstStart(bepInExDir)) {
+            runOnMainThread(() -> findViewById(R.id.loadingNote).setVisibility(View.VISIBLE));
+        }
         File codeCacheScoped = new File(getRuntimeDir(appContext), targetPackage);
 
         setPhaseStatus(getString(R.string.bootstrap_status_copy_assets));

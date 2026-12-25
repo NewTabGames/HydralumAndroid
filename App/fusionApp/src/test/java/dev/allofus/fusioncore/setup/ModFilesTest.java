@@ -130,4 +130,108 @@ public class ModFilesTest {
         ModFiles.place(root, real, false);
         good(real);
     }
+
+    // ---- Moving out of FusionCore's folder ---------------------------------------------------------------
+
+    private File old, now;
+    private static final String[] OURS = {"BepInEx/config/Hydralum/HydralumChat.token", "BepInEx/config/Malum/Profiles/a.txt", "BepInEx/config/Hydra/Default.json",
+            "BepInEx/config/MalumMenuPlus.cfg", "BepInEx/config/com.mrd.hydramenu.cfg", "BepInEx/config/com.newtabgames.hydralum.androidmenu.cfg"};
+    private static final String[] THEIRS = {"BepInEx/config/BepInEx.cfg", "BepInEx/config/Reactor.cfg", "BepInEx/interop/a.dll", "BepInEx/plugins/Reactor.dll", "Assets/.fusion_copied"};
+
+    private void before(boolean placed) throws IOException {
+        old = new File(temp.getRoot(), "FusionCore/game");
+        now = new File(temp.getRoot(), "Hydralum/game");
+        for (String[] all : new String[][]{OURS, THEIRS, {"PersistentData/a/settings.amogus"}}) for (String s : all) write(new File(old, s), s);
+        if (placed) ModFiles.place(new File(old, "BepInEx"), one, false);
+    }
+    private static void write(File f, String s) throws IOException { f.getParentFile().mkdirs(); Files.writeString(f.toPath(), s); }
+    private static SortedMap<String, String> all(File folder) throws IOException {
+        var found = new TreeMap<String, String>();
+        if (folder.exists()) try (var files = Files.walk(folder.toPath())) {
+            for (var f : files.filter(Files::isRegularFile).toList()) found.put(folder.toPath().relativize(f).toString().replace('\\', '/'), Arrays.hashCode(Files.readAllBytes(f)) + "@" + f.toFile().lastModified());
+        }
+        return found;
+    }
+
+    @Test public void movesEverythingOnce() throws IOException {
+        before(true);
+        write(new File(old.getParentFile(), "exit_info_1.txt"), "x");
+        now.mkdirs();       // empty, from the check
+        var had = all(old);
+        ModFiles.moveOld(old, now, one, false);
+        assertEquals(had, all(now));
+        assertFalse(old.getParentFile().exists());
+        assertTrue(new File(now.getParentFile(), "exit_info_1.txt").isFile());
+        ModFiles.moveOld(old, now, one, false);
+        assertEquals(had, all(now));
+        assertTrue(ModFiles.place(new File(now, "BepInEx"), one, false).written.isEmpty());
+        assertEquals(List.of("HydraMenu.dll", "HydralumMenu.dll"), ModFiles.place(new File(now, "BepInEx"), two, false).written);
+    }
+
+    @Test public void keptSettingsComeBackAfterAReinstall() throws IOException {
+        before(true);
+        ModFiles.remove(old, one, true);
+        var had = all(old);
+        assertTrue(had.containsKey(OURS[1]));
+        ModFiles.moveOld(old, now, one, false);
+        assertEquals(had, all(now));
+        assertFalse(old.exists());
+    }
+
+    @Test public void otherGamesAndOtherPeoplesFoldersStay() throws IOException {
+        before(true);
+        File other = new File(old.getParentFile(), "other.game/save");
+        write(other, "x");
+        ModFiles.moveOld(old, now, one, false);
+        assertTrue(other.isFile());
+        assertFalse(old.exists());
+
+        // FusionCore's folder from before, without Hydralum in it
+        before(false);
+        ModFiles.remove(now, one, false);
+        for (String s : OURS) assertTrue(new File(old, s).delete());
+        assertTrue(new File(old, "BepInEx/config/Hydralum").delete());
+        var had = all(old);
+        for (boolean shared : new boolean[]{false, true}) ModFiles.moveOld(old, now, one, shared);
+        assertEquals(had, all(old));
+        assertFalse(now.exists());
+    }
+
+    @Test public void aFolderInUseIsLeftAlone() throws IOException {
+        before(true);
+        write(new File(now, "BepInEx/config/MalumMenuPlus.cfg"), "newer");
+        var had = all(old);
+        for (boolean shared : new boolean[]{false, true}) ModFiles.moveOld(old, now, one, shared);
+        assertEquals(had, all(old));
+        assertEquals("newer", Files.readString(new File(now, "BepInEx/config/MalumMenuPlus.cfg").toPath()));
+    }
+
+    @Test public void besideTheRealFusionCore() throws IOException {
+        before(true);
+        write(new File(now.getParentFile(), "game.part/BepInEx/config/half"), "x");      // the app was closed halfway
+        ModFiles.moveOld(old, now, one, true);
+        var expected = new TreeSet<>(List.of(OURS));
+        expected.add("PersistentData/a/settings.amogus");
+        assertEquals(expected, all(now).keySet());
+        for (String s : OURS) assertEquals(s, Files.readString(new File(now, s).toPath()));
+        expected = new TreeSet<>(List.of(THEIRS));
+        expected.add("PersistentData/a/settings.amogus");
+        assertEquals(expected, all(old).keySet());
+        assertEquals(1, now.getParentFile().list().length);
+        assertEquals(4, ModFiles.place(new File(now, "BepInEx"), one, false).written.size());
+
+        ModFiles.remove(now, one, false);       // wiped: the old settings may not come back
+        ModFiles.moveOld(old, now, one, true);
+        assertFalse(now.exists());
+    }
+
+    @Test public void installedByHandInFusionCoreStaysThere() throws IOException {
+        before(false);
+        ModFiles.Item dll = one.get(0);
+        write(new File(old, "BepInEx/" + dll.path()), "by hand");
+        var had = all(old);
+        ModFiles.moveOld(old, now, one, true);
+        assertEquals(had, all(old));
+        assertFalse(now.exists());
+    }
 }

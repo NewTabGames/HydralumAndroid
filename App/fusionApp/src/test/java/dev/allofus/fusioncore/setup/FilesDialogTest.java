@@ -33,7 +33,7 @@ public class FilesDialogTest {
 
     @Before public void start() throws Exception {
         activity = Robolectric.buildActivity(Activity.class).setup().get();
-        bepInEx = new File(android.os.Environment.getExternalStorageDirectory(), "FusionCore/" + SetupActivity.GAME + "/BepInEx");
+        bepInEx = new File(android.os.Environment.getExternalStorageDirectory(), "Hydralum/" + SetupActivity.GAME + "/BepInEx");
         put("config/Hydra/default.json", "{\n  \"a\": true\n}");
         put("config/Hydra/last_config.txt", "default");
         put("config/Hydra/Shapes/heart.json", "// a heart\n{ \"rows\": [ \"X X\", \" X \", ] }");

@@ -26,9 +26,11 @@ import java.util.zip.ZipInputStream;
 
 public class Utilities {
     private static final String TAG = "FusionCore";
+    /** Hydralum's own folder on the phone's storage. */
+    public static final String FOLDER = "Hydralum";
 
     public static File getExternalFusionCoreDirectory(@Nullable String targetPackage, @Nullable String Folder) {
-        File fusionStorage = new File(Environment.getExternalStorageDirectory(), "FusionCore");
+        File fusionStorage = new File(Environment.getExternalStorageDirectory(), FOLDER);
         if (targetPackage != null) {
             fusionStorage = new File(fusionStorage, targetPackage);
         }

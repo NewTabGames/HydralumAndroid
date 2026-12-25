@@ -1,32 +1,80 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    xmlns:tools="http://schemas.android.com/tools"
+<!-- Hydralum's loading screen: before the game opens, and over the game until the menu is ready -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/loader"
-    android:background="@android:color/black"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:background="#17191C"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:padding="20dp">
+
+    <ImageView
+        android:layout_width="@dimen/loading_logo"
+        android:layout_height="@dimen/loading_logo"
+        android:importantForAccessibility="no"
+        android:src="@drawable/hydralum_logo" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:gravity="center"
+        android:text="@string/app_name"
+        android:textColor="#ECEDEE"
+        android:textSize="22sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/loadingText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:gravity="center"
+        android:text="@string/loading"
+        android:textColor="#9AA0A6"
+        android:textSize="14sp" />
 
     <ProgressBar
         android:id="@+id/progressBar"
-        android:layout_width="128dp"
-        android:layout_height="128dp"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent" />
+        style="@android:style/Widget.Material.ProgressBar.Horizontal"
+        android:layout_width="220dp"
+        android:layout_height="16dp"
+        android:layout_marginTop="10dp"
+        android:indeterminate="true"
+        android:indeterminateTint="#C42B34" />
 
-    <dev.allofus.fusioncore.tools.OutlinedTextView
-        android:id="@+id/loadingText"
-        android:layout_width="wrap_content"
+    <ProgressBar
+        android:id="@+id/downloadBar"
+        style="@android:style/Widget.Material.ProgressBar.Horizontal"
+        android:layout_width="220dp"
+        android:layout_height="16dp"
+        android:layout_marginTop="10dp"
+        android:max="100"
+        android:progressBackgroundTint="#34393F"
+        android:progressBackgroundTintMode="src_in"
+        android:progressTint="#C42B34"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/loadingTime"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="@string/loading"
-        android:textColor="@android:color/white"
-        android:padding="2dp"
-        android:textSize="24sp"
-        android:textAlignment="center"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/progressBar" />
+        android:layout_marginTop="4dp"
+        android:fontFeatureSettings="tnum"
+        android:gravity="center"
+        android:textColor="#9AA0A6"
+        android:textSize="13sp" />
 
-</androidx.constraintlayout.widget.ConstraintLayout>
+    <TextView
+        android:id="@+id/loadingNote"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:gravity="center"
+        android:text="@string/loading_first"
+        android:textColor="#9AA0A6"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
+</LinearLayout>

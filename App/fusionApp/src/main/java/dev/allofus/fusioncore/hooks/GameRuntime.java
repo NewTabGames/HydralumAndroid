@@ -182,7 +182,7 @@ public final class GameRuntime {
                     java.io.File mods = new java.io.File(dev.allofus.fusioncore.tools.Utilities.getExternalFusionCoreDirectory(
                             gameContext.getPackageName(), null), "BepInEx");
                     if (dev.allofus.fusioncore.setup.SetupActivity.isFirstStart(mods)) {
-                        ((android.widget.TextView) loading.findViewById(R.id.loadingText)).setText(R.string.loading_first);
+                        loading.findViewById(R.id.loadingNote).setVisibility(android.view.View.VISIBLE);
                         activity.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                     }
                 }

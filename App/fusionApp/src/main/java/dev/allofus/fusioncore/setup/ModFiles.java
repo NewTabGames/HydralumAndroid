@@ -23,6 +23,8 @@ import java.util.zip.ZipInputStream;
 public final class ModFiles {
     private static final String STATE = "hydralum-files.txt";      // which build's files were placed last
     private static final String SET_ASIDE = "old-files";
+    private static final String[] SETTINGS = {"Hydra", "Malum", "Hydralum", "com.mrd.hydramenu.cfg", "MalumMenuPlus.cfg",
+            "com.newtabgames.hydralum.androidmenu.cfg"};       // in BepInEx/config
 
     public record Item(String path, byte[] bytes) {
         String name() { return path.substring(path.lastIndexOf('/') + 1); }
@@ -109,6 +111,65 @@ public final class ModFiles {
             for (int i = 2; to.exists(); i++) to = new File(aside, file.getName() + "." + i + ".off");
             if (!file.renameTo(to)) throw new IOException("Could not move " + file.getName());
             result.setAside.add(file.getName());
+        }
+    }
+
+    /**
+     * Version 1.0.0 kept everything in FusionCore's folder. Moves it to Hydralum's own, once: the whole folder, or only
+     * Hydralum's part of it when the real FusionCore is installed too (shared) and still needs the rest.
+     */
+    public static void moveOld(File old, File game, List<Item> items, boolean shared) throws IOException {
+        File from = new File(old, "BepInEx"), config = new File(from, "config");
+        if (!from.isDirectory() || new File(game, "BepInEx").exists()) return;
+        boolean placed = new File(from, STATE).isFile();        // by this app, and not by hand for FusionCore
+        if (!placed && !new File(config, "Hydralum").isDirectory()) return;
+        if (!shared) {
+            move(old, game);
+            File before = old.getParentFile();
+            File[] logs = before.listFiles((dir, name) -> name.startsWith("java_crash_") || name.startsWith("exit_info_"));
+            if (logs != null) for (File log : logs) log.renameTo(new File(game.getParentFile(), log.getName()));
+            before.delete();        // only works when it's empty
+            return;
+        }
+        if (!placed) for (Item item : items) if (new File(from, item.path()).exists()) return;
+
+        // Copied beside the new folder first, so a full phone or a closed app never leaves half of it
+        File part = new File(game.getParentFile(), game.getName() + ".part");
+        List<String> stuck = new ArrayList<>();
+        delete(part, stuck);
+        try {
+            for (String name : SETTINGS) copy(new File(config, name), new File(part, "BepInEx/config/" + name));
+            copy(new File(old, "PersistentData"), new File(part, "PersistentData"));
+            File made = new File(part, "BepInEx");
+            if (!made.isDirectory() && !made.mkdirs()) throw new IOException("Could not create " + made.getName());
+            move(part, game);
+        } catch (IOException e) {
+            delete(part, stuck);
+            throw e;
+        }
+        for (String name : SETTINGS) delete(new File(config, name), stuck);
+        if (placed) {
+            for (Item item : items) delete(new File(from, item.path()), stuck);
+            delete(new File(from, STATE), stuck);
+        }
+    }
+
+    private static void move(File from, File to) throws IOException {
+        File parent = to.getParentFile();
+        if (!parent.isDirectory() && !parent.mkdirs()) throw new IOException("Could not create " + parent.getName());
+        to.delete();        // only works when it's empty
+        if (!from.renameTo(to)) throw new IOException("Hydralum's files could not be moved to their new folder. Close Among Us and try again");
+    }
+
+    private static void copy(File from, File to) throws IOException {
+        File[] inside = from.listFiles();
+        if (inside != null) {
+            if (!to.isDirectory() && !to.mkdirs()) throw new IOException("Could not create " + to.getName());
+            for (File each : inside) copy(each, new File(to, each.getName()));
+        } else if (from.isFile()) {
+            File parent = to.getParentFile();
+            if (!parent.isDirectory() && !parent.mkdirs()) throw new IOException("Could not create " + parent.getName());
+            Files.copy(from.toPath(), to.toPath());
         }
     }
 

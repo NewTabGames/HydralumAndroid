@@ -61,7 +61,7 @@ public class CrashDetector {
                 File outputFile = new File(fusionFolder, "java_crash_" + System.currentTimeMillis() + ".txt");
 
                 try (FileWriter writer = new FileWriter(outputFile, false)) {
-                    writer.write("FusionCore Java Crash Log:\n");
+                    writer.write("Hydralum Java Crash Log:\n");
                     writer.write(buildDeviceData(context));
                     writer.write("=".repeat(50) + "\n");
                     writer.write("Thread: " + thread.getName() + " (ID: " + thread.getId() + ")\n");
@@ -113,7 +113,7 @@ public class CrashDetector {
     @RequiresApi(api = Build.VERSION_CODES.R)
     private static void writeExitInfo(Context context, ApplicationExitInfo exitInfo, File outputFile) {
         try (var writer = new FileWriter(outputFile, false)) {
-            writer.write("FusionCore Exit Log:\n");
+            writer.write("Hydralum Exit Log:\n");
             writer.write(buildDeviceData(context));
             writer.write("=".repeat(50) + "\n");
             writer.write(exitInfo.toString() + "\n");

@@ -57,9 +57,7 @@ import java.util.zip.ZipFile;
 
 import dev.allofus.fusioncore.BootstrapActivity;
 import dev.allofus.fusioncore.BuildConfig;
-import dev.allofus.fusioncore.FusionSettings;
 import dev.allofus.fusioncore.R;
-import dev.allofus.fusioncore.SelectorActivity;
 import dev.allofus.fusioncore.tools.CrashDetector;
 import dev.allofus.fusioncore.tools.GlobalMetadata;
 import dev.allofus.fusioncore.tools.Utilities;
@@ -94,7 +92,7 @@ public class SetupActivity extends AppCompatActivity {
     static final class Report {
         final List<Row> rows = new ArrayList<>();
         Next next = Next.START;
-        boolean updateGame, filesChanged, trouble, files;
+        boolean updateGame, filesChanged, trouble, files, otherMods;
 
         void add(Mark mark, String title, String text) {
             rows.add(new Row(mark, title, text));
@@ -205,6 +203,12 @@ public class SetupActivity extends AppCompatActivity {
             return;
         }
         r.add(Mark.GOOD, "File access", "Allowed");
+        // Before anything is made in the new folder
+        File storage = Environment.getExternalStorageDirectory();
+        try (InputStream bundle = getAssets().open("hydralum.zip")) {
+            ModFiles.moveOld(new File(storage, "FusionCore/" + GAME), new File(storage, Utilities.FOLDER + "/" + GAME),
+                    ModFiles.read(bundle), installed("dev.allofus.fusioncore"));
+        }
         if (!watchingCrashes) {
             watchingCrashes = true;
             CrashDetector.init(getApplicationContext());
@@ -237,6 +241,7 @@ public class SetupActivity extends AppCompatActivity {
             ModFiles.fixConfig(new File(bepInEx, "config/BepInEx.cfg"));
             r.filesChanged = !placed.changed.isEmpty();
             r.files = true;
+            r.otherMods = !placed.others.isEmpty();
             String text = !placed.changed.isEmpty() ? "Changed by hand: " + String.join(", ", placed.changed)
                     : placed.written.isEmpty() ? "All " + placed.total + " are in place"
                     : placed.written.size() == placed.total ? "All " + placed.total + " installed"
@@ -371,16 +376,15 @@ public class SetupActivity extends AppCompatActivity {
     private void launch() {
         PackageInfo game = game();
         if (game == null) return;
-        // FusionCore's own screen knows how to ask for the file an encrypted game needs.
         if (GlobalMetadata.isEncrypted(game.applicationInfo) && !GlobalMetadata.hasValidOverride(GAME)) {
-            open(new Intent(this, SelectorActivity.class));
+            new AlertDialog.Builder(this).setTitle("Hydralum can't open this version")
+                    .setMessage("This version of Among Us is locked, and Hydralum needs an update before it can start it.")
+                    .setPositiveButton("OK", null).show();
             return;
         }
         getPreferences(MODE_PRIVATE).edit().putLong(STARTED, System.currentTimeMillis()).apply();
         Intent intent = new Intent(this, BootstrapActivity.class)
                 .putExtra(BootstrapActivity.EXTRA_TARGET_PACKAGE, GAME)
-                .putExtra(BootstrapActivity.EXTRA_USE_ORIGINAL_LIBUNITY, !FusionSettings.getUseUnstrippedLibUnityForGame(this, GAME))
-                .putExtra(BootstrapActivity.EXTRA_USE_IL2CPP2MONO, FusionSettings.getUseIl2Cpp2Mono(this, GAME))
                 .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION | Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         startActivity(intent);
         finish();
@@ -396,8 +400,8 @@ public class SetupActivity extends AppCompatActivity {
                 : "Hydralum has no file access, so its files stay on your phone. Allow it first to remove them too.", 14, MUTED, false));
         RadioGroup choice = new RadioGroup(this);
         RadioButton keep = choice(choice, "Keep my settings", "They come back if you reinstall. You'll need to sign in again.");
-        choice(choice, "Wipe everything", "Settings, player history, other mods and the game's saved settings"
-                + (installed("dev.allofus.fusioncore") ? ". FusionCore uses the same files, so its mods go too." : "."));
+        choice(choice, "Wipe everything", report != null && !report.otherMods ? "Settings, player history and the game's saved settings."
+                : "Settings, player history, other mods in Hydralum's folder and the game's saved settings.");
         choice.check(keep.getId());
         if (canClean) box.addView(choice, wide());
         ScrollView fits = new ScrollView(this);         // only moves when huge text doesn't fit

@@ -64,7 +64,7 @@ public class SetupActivityTest {
         AllFiles.on = (false);
         internet(true);
         ShadowStatFs.registerStats(android.os.Environment.getExternalStorageDirectory(), 9_000_000, 8_000_000, 8_000_000);
-        bepInEx = new File(android.os.Environment.getExternalStorageDirectory(), "FusionCore/" + SetupActivity.GAME + "/BepInEx");
+        bepInEx = new File(android.os.Environment.getExternalStorageDirectory(), "Hydralum/" + SetupActivity.GAME + "/BepInEx");
     }
 
     private void internet(boolean on) {
@@ -441,5 +441,128 @@ public class SetupActivityTest {
         game("2026.12.1", "arm64");
         open();
         shot("8-side");
+    }
+
+    // ---- Out of FusionCore's folder, and none of its screens -----------------------------------------
+
+    private void installFusionCore() {
+        PackageInfo info = new PackageInfo();
+        info.packageName = "dev.allofus.fusioncore";
+        info.applicationInfo = new ApplicationInfo();
+        info.applicationInfo.packageName = info.packageName;
+        shadowOf(app.getPackageManager()).installPackage(info);
+    }
+    // What version 1.0.0 leaves behind
+    private File version1() throws Exception {
+        File game = used(), old = new File(game.getParentFile().getParentFile(), "FusionCore");
+        Files.writeString(new File(bepInEx, "LogOutput.log").toPath(), "Hydralum Menu ready\n");
+        Files.createDirectories(new File(bepInEx, "config/Hydralum").toPath());
+        assertTrue(game.getParentFile().renameTo(old));
+        return new File(old, SetupActivity.GAME);
+    }
+    @Test public void updatingMovesTheOldFolder() throws Exception {
+        File old = version1();
+        open();
+        has("All 4 are in place", "The menu loaded", "Start Among Us", "Reactor.dll");
+        assertFalse(old.getParentFile().exists());
+        assertTrue(new File(bepInEx, "config/Malum/PlayerHistory.txt").isFile() && new File(bepInEx, "../Assets/bin/data").isFile());
+    }
+    @Test public void updatingBesideFusionCore() throws Exception {
+        File old = version1();
+        installFusionCore();
+        open();
+        has("All 4 installed", "First start", "Start Among Us");
+        assertNull(find("Reactor.dll"));
+        assertTrue(new File(bepInEx, "config/Malum/PlayerHistory.txt").isFile());
+        assertEquals(List.of("Assets/bin/data", "BepInEx/LogOutput.log", "BepInEx/core/b.dll", "BepInEx/interop/a.dll", "BepInEx/plugins/Reactor.dll", "PersistentData/settings.amogus"), files(old));
+        View dialog = askToUninstall("15-uninstall-beside").getWindow().getDecorView();
+        assertNull(find(dialog, "FusionCore"));
+        assertNull(find(dialog, "other mods"));
+    }
+    @Test public void otherModsAreOnlyMentionedWhenThereAreSome() throws Exception {
+        AllFiles.on = (true);
+        game("2026.12.1", "arm64");
+        open();
+        assertNull(find(askToUninstall("16-uninstall-plain").getWindow().getDecorView(), "other mods"));
+        Files.write(new File(bepInEx, "plugins/Reactor.dll").toPath(), ModFilesTest.dll("x", 8).bytes());
+        ShadowAlertDialog.getLatestAlertDialog().dismiss();
+        back();
+        assertNotNull(find(askToUninstall(null).getWindow().getDecorView(), "other mods in Hydralum's folder"));
+    }
+
+    // Android closed the app in the background: Android opens these again, without the game in them
+    @Test public void comingBackAfterAndroidClosedTheGame() {
+        for (var kind : List.of(dev.allofus.fusioncore.StubActivity.class, dev.allofus.fusioncore.SecondaryStubActivity.class)) {
+            var back = Robolectric.buildActivity(kind).create(new android.os.Bundle()).get();
+            Intent next = shadowOf(app).getNextStartedActivity();
+            assertEquals(SetupActivity.class.getName(), next.getComponent().getClassName());
+            assertEquals(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK, next.getFlags());
+            assertTrue(back.isFinishing());
+        }
+    }
+    @Test public void lockedGameIsExplained() throws Exception {
+        AllFiles.on = (true);
+        PackageInfo info = game("2026.12.1", "arm64");
+        try (ZipOutputStream out = new ZipOutputStream(new FileOutputStream(info.applicationInfo.sourceDir))) {
+            out.putNextEntry(new ZipEntry("assets/bin/Data/Managed/Metadata/global-metadata.dat"));
+            out.write(new byte[100]);
+            out.closeEntry();
+        }
+        open();
+        tap("Start Among Us");
+        assertNotNull(find(ShadowAlertDialog.getLatestAlertDialog().getWindow().getDecorView(), "needs an update before"));
+        assertNull(shadowOf(app).getNextStartedActivity());
+    }
+
+    private void loading(String name) throws Exception {
+        for (boolean first : new boolean[]{true, false}) {
+            var window = Robolectric.buildActivity(android.app.Activity.class);
+            var activity = window.get();
+            activity.setTheme(android.R.style.Theme_Material_NoActionBar_Fullscreen);      // like the game's
+            window.setup();
+            View v = android.view.LayoutInflater.from(new android.view.ContextThemeWrapper(app, androidx.appcompat.R.style.Theme_AppCompat))
+                    .inflate(dev.allofus.fusioncore.R.layout.loading_view, null);
+            activity.setContentView(v);
+            if (first) v.findViewById(dev.allofus.fusioncore.R.id.loadingNote).setVisibility(View.VISIBLE);
+            TextView text = v.findViewById(dev.allofus.fusioncore.R.id.loadingText), time = v.findViewById(dev.allofus.fusioncore.R.id.loadingTime);
+            for (String step : new String[]{"Running Preloader...", "Downloading Unity assemblies...", "Running Cpp2IL...", "Generating IL2CPP Interop files...", "Initialized Chainloader...", "Running Chainloader...", "Loading Hydra"}) {
+                dev.allofus.fusioncore.tools.JniBridge.SetLoadingText(activity, step);
+                shadowOf(Looper.getMainLooper()).idle();
+                assertEquals("0:00", time.getText().toString());
+                assertNotEquals(step, text.getText().toString());
+                assertFalse(text.getText().toString().matches(".*(Cpp2IL|Interop|loader|IL2CPP|\\.\\.\\.).*"));
+                if (step.startsWith("Generating")) {
+                    shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(83));
+                    assertEquals("1:23", time.getText().toString());
+                    View whole = activity.getWindow().getDecorView();
+                    Bitmap b = Bitmap.createBitmap(whole.getWidth(), whole.getHeight(), Bitmap.Config.ARGB_8888);
+                    whole.draw(new Canvas(b));
+                    try (OutputStream out = new FileOutputStream(new File(System.getProperty("shots"), name + (first ? "-first" : "") + ".png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, out); }
+                    noCut(whole);
+                    ViewGroup g = (ViewGroup) v;
+                    assertTrue(name + " cut at the top", g.getChildAt(0).getTop() >= 0);
+                    for (int i = 0; i < g.getChildCount(); i++) if (g.getChildAt(i).getVisibility() != View.GONE) assertTrue(name + " cut", g.getChildAt(i).getBottom() <= g.getHeight());
+                }
+            }
+            assertEquals("Loading Hydra…", text.getText().toString());
+            dev.allofus.fusioncore.tools.JniBridge.SetLoadingState(activity, false);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertEquals(View.GONE, v.getVisibility());
+        }
+    }
+    @Test @Config(qualifiers = "w891dp-h411dp-land-xhdpi") public void loadingScreen() throws Exception { loading("17-loading"); }
+    @Test public void loadingScreenUpright() throws Exception { loading("17-loading-upright"); }
+    @Test @Config(qualifiers = "w480dp-h320dp-land-hdpi") public void loadingScreenSmallBigText() throws Exception { RuntimeEnvironment.setFontScale(1.5f); loading("17-loading-small"); }
+    @Test public void theFirstLoadingScreen() {
+        // No game given: it goes back to the setup screen, but the screen itself has to open first
+        var screen = Robolectric.buildActivity(BootstrapActivity.class).setup().get();
+        assertNotNull(screen.findViewById(dev.allofus.fusioncore.R.id.loader));
+        assertEquals("Launch failed", ((TextView) screen.findViewById(dev.allofus.fusioncore.R.id.loadingText)).getText().toString());
+    }
+    @Test public void noTextNamesFusionCore() throws Exception {
+        for (var field : dev.allofus.fusioncore.R.string.class.getFields()) {
+            String text = app.getString(field.getInt(null));
+            assertFalse(field.getName() + ": " + text, text.replace(" ", "").contains("FusionCore") || text.contains("BepInEx"));
+        }
     }
 }
