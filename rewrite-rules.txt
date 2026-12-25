@@ -153,3 +153,8 @@ Utilities.OpenMeeting(dummy, null);	Utilities.OpenMeeting(DummySpawner.RealPlaye
 File.WriteAllText(FilePath, sb.ToString());	string text = sb.ToString(); HydralumAndroid.Malum.BackgroundFile.Write(FilePath, () => text);
 _nextSave = Time.unscaledTime + 10f;	_nextSave = Time.unscaledTime + 30f;
 File.WriteAllText(RecordedPath, JsonSerializer.Serialize(_recorded, new JsonSerializerOptions { WriteIndented = true }));	var copy = _recorded.ToArray(); HydralumAndroid.Hydra.BackgroundFile.Write(RecordedPath, () => JsonSerializer.Serialize(copy, new JsonSerializerOptions { WriteIndented = true }));
+
+# See Lobby Info: seven small lines are unreadable on a phone, so Android shows them bigger and in two places
+# (Shared/LobbyInfo.cs). Malum's own text is still put together, but not used.
+if (!CheatToggles.seeLobbyInfo) return;	if (!CheatToggles.seeLobbyInfo) { HydralumAndroidLobbyInfo.Hide(__instance); return; }
+__instance.capacity.text = $"<size=40%>	HydralumAndroidLobbyInfo.Show(__instance, platform, lobbyTime); _ = $"<size=40%>

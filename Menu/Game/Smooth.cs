@@ -132,10 +132,15 @@ internal static class Smooth
                 + $"first use of code {(compiledFor - compiling).TotalMilliseconds:0} ms, this menu {lastMenu.TotalMilliseconds:0} ms, menu {(MenuPlugin.Window.IsOpen ? "open" : "closed")}, "
                 + $"{(ShipStatus.Instance != null ? "in a match" : LobbyBehaviour.Instance != null ? "in a lobby" : "main menu")})");
         }
+        Lag.Frame(frame, (cleanedFor - cleaning).TotalMilliseconds, (compiledFor - compiling).TotalMilliseconds);
         cleaning = cleanedFor;
         compiling = compiledFor;
         cleanings = count;
     }
 
-    internal static void FrameEnd() => lastMenu = own.Elapsed;
+    internal static void FrameEnd()
+    {
+        Lag.MenuDone();
+        lastMenu = own.Elapsed;
+    }
 }

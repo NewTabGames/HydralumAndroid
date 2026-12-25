@@ -213,6 +213,15 @@ internal static class Platform
         }
     }
 
+    internal static System.Collections.Generic.List<Fingers.Touch> Touches
+    {
+        get
+        {
+            _ = Fingers;
+            return touches;
+        }
+    }
+
     private static void ReadTouches()
     {
         for (int i = 0, count = Input.touchCount; i < count; i++)

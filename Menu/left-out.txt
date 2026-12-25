@@ -2,7 +2,6 @@
 # Name as printed in menu-missing.txt, then a tab, then why.
 Malum  showCustomFriendCodeFeatures	only hid the friend code rows
 Malum  customFriendCode	new accounts only, which signing in through Hydralum never makes
-Malum  zoomOut	set by the Zoom Out slider
 Malum  radarLocked	a button on the radar itself
 Malum  radarX	where the radar sits; drag it
 Malum  radarY	where the radar sits; drag it

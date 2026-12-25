@@ -16,6 +16,15 @@ internal static unsafe class RefreshRate
     private static bool failed;
 
     internal static int Best => Mathf.RoundToInt(best);
+    internal static float Now
+    {
+        get
+        {
+            if (!failed && Time.unscaledTime >= nextLook) Look();
+            return now;
+        }
+    }
+
     internal static bool AtBest => best > 0f && now >= best - 1f;
 
     internal static string Text

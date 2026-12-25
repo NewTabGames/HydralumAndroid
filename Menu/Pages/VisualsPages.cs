@@ -46,8 +46,7 @@ internal static class VisualsPages
         p.Switch("Task Arrows", () => Cheats.taskArrows, v => Cheats.taskArrows = v);
 
         p.Heading("Camera");
-        p.Slider("Zoom Out", () => TouchExtras.Zoom, v => TouchExtras.Zoom = v, TouchExtras.NormalZoom, TouchExtras.FarthestZoom, 0.5f,
-            v => v <= TouchExtras.NormalZoom ? "Normal" : $"{v / TouchExtras.NormalZoom:0.0}x");
+        p.Switch("Zoom Out", () => Cheats.zoomOut, v => Cheats.zoomOut = v, "Pinch the screen with two fingers.");
         p.Switch("Spectate", () => Cheats.spectate, v => Cheats.spectate = v, closeAfter: true);
         p.Switch("Freecam", () => Cheats.freecam, v => Cheats.freecam = v);
     }

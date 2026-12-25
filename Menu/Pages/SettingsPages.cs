@@ -26,6 +26,7 @@ internal static class SettingsPages
         new Page("Config", Config, () => $"{HydraConfig.config.currentConfig} {string.Join(",", HydraConfig.config.configList)} {Profiles.CurrentProfile} {Profiles.Profiles.Count}"),
         new Page("Logging", Logging, () => $"{Lobbies.Entries.Count} {Players.Entries.Count}"),
         LogPages.ConsoleTab(),
+        LagPages.Tab(),
         new Page("Themes", Themes, () => $"{LookTools.Theme} {LookTools.Rainbow} {saved.Count} {gradientCount}") { Tick = ReadSaved },
         LooksChatPages.SpooferTab(),
         new Page("Stuff", Stuff, () => $"{Cheats.fuckPlayer} {PlayerTools.State()}", () => Cheats.showStuffTab),

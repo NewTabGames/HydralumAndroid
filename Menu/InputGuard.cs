@@ -108,6 +108,7 @@ internal static class InputGuard
     // This one's `touchId` is the finger's place in the list, not its number.
     private static void TouchStickPostfix(ScreenJoystick __instance)
     {
+        if (TouchExtras.Pinching) __instance.DeltaL = Vector2.zero;       // zooming isn't walking
         if (!Platform.Fingers.IsMenusAt(__instance.touchId)) return;
         __instance.touchId = -1;
         __instance.DeltaL = Vector2.zero;
