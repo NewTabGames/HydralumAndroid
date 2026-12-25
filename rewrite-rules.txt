@@ -1,0 +1,155 @@
+# Compile-time source substitutions for the Android build. One rule per line: FIND<TAB>REPLACE (literal).
+# Applied to copies of the PC sources in obj/; the PC files are never edited. The build log lists every
+# rewritten file and warns when a rule no longer matches anything (the PC code changed).
+
+# IntroCutscene.OnDestroy doesn't exist in the Android game build. Name it by string so the file compiles;
+# AndroidPatching skips the unappliable patch and AndroidRuntime runs its Postfix when the intro ends.
+nameof(IntroCutscene.OnDestroy)	"OnDestroy"
+
+# Tag Android users in the presence list with the Android version (Shared/AndroidBrand.cs). Only the heartbeat payload
+# changes; CurrentHydralumVersion (used for the required-version check) stays a plain version number.
+hydralum = CurrentHydralumVersion,	hydralum = HydralumAndroidBrand.Presence,
+
+# Malum's See Ghosts runs per player every frame and relies on catch{} when LocalPlayer/Data are gone (e.g. on
+# the main menu right after leaving a lobby). The PC code now checks the player and its data, but not LocalPlayer. Each caught NullReferenceException is a hardware fault, which an
+# ARM translator (MuMu's houdini) handles so slowly that ~240 a second froze the game. Check for null instead.
+if (data != null && data.IsDead && !PlayerControl.LocalPlayer.Data.IsDead)	if (data != null && data.IsDead && PlayerControl.LocalPlayer != null && PlayerControl.LocalPlayer.Data != null && !PlayerControl.LocalPlayer.Data.IsDead)
+
+# Menu titles and Info tabs show the Android build's own name and version (Shared/AndroidBrand.cs).
+Hydralum v{PresenceTracker.CurrentHydralumVersion}	{HydralumAndroidBrand.Name} v{HydralumAndroidBrand.Version}
+<b>Hydralum</b> v{PresenceTracker.CurrentHydralumVersion}	<b>{HydralumAndroidBrand.Name}</b> v{HydralumAndroidBrand.Version}
+
+# Malum Self tab: the "(Requires Impostor)" note beside Murder Myself is clipped in the narrower Android column.
+# Put it on its own line under the button.
+GUILayout.Label("<size=11><color=#888888>(Requires Impostor)</color></size>", NoWrapLabel(), GUILayout.Height(24));	GUILayout.EndHorizontal(); GUILayout.Label("<size=11><color=#888888>(Requires Impostor)</color></size>"); GUILayout.BeginHorizontal();
+
+# Version lockout: Android has its own required version (backend kv "required_version_android"; empty = no check),
+# compared against the Android version, and the update button opens the Android releases page.
+if (root.TryGetProperty("required_version", out var rvEl))	if (root.TryGetProperty("required_version_android", out var rvEl))
+string cleanCur = CurrentHydralumVersion.TrimStart('v', 'V');	string cleanCur = HydralumAndroidBrand.Version.TrimStart('v', 'V');
+string displayCurVer = CurrentHydralumVersion.TrimStart('v', 'V');	string displayCurVer = HydralumAndroidBrand.Version.TrimStart('v', 'V');
+public const string GitHubUrl = "https://github.com/NewTabGames/Hydralum";	public const string GitHubUrl = HydralumAndroidBrand.ReleasesUrl;
+
+# Hydra Blacklist / Anti-Bot lists: the Android font is wider, so "Remove" and the "Manual" badge clipped at the PC widths.
+GUILayout.Button("Remove", GUILayout.Width(70))	GUILayout.Button("Remove", GUILayout.Width(100))
+GUILayout.Label(badge, _badgeStyle, GUILayout.Width(58));	GUILayout.Label(badge, _badgeStyle, GUILayout.Width(80));
+
+# Version lockout screen: GUI.DrawTexture is stripped from the Android game ("Method unstripping failed"), so the
+# full-screen dimmer is drawn as a solid GUI.Box instead (Shared/AndroidCompat.cs). Same line in Hydra and Malum.
+# The touch menu has its own version of this screen (Menu/Ui/UpdateScreen.cs); once that shows, this one stays off.
+if (!isOutdated) return;	if (!isOutdated || HydralumAndroidBrand.UpdateShown) return;
+GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);	HydralumAndroidGui.FillScreen();
+
+# Force DTLS is on by default, like the other protections.
+public ForceDTLs() : base("ForceDTLs") { }	public ForceDTLs() : base("ForceDTLs") { base.Enabled = true; }
+
+# No custom friend code on Android: only a brand-new account can pick one, which signing in through Hydralum never makes.
+# Always off, also when an older profile had it on.
+public static bool useCustomFriendCode;	public static bool useCustomFriendCode { get => false; set { } }
+
+# Off by default on Android: Move In Vents (its old constructor body, which switches it on, ends up on one nobody calls)
+# and the Replay's Record.
+public MoveInVents() : base("MoveInVents")	public MoveInVents() : base("MoveInVents") { } private MoveInVents(bool onByDefault) : base("MoveInVents")
+public static bool replayRecording = true;	public static bool replayRecording = false;
+
+# Hydra Chat tab: reading GUIStyleState.background back isn't available in the Android game (only setting it is), and the
+# tab does it every frame, so it would error out right after its first frame. See HydralumAndroidGui.HasBackground.
+panelStyle.normal.background != null	HydralumAndroidGui.HasBackground(panelStyle)
+st.normal.background != null	HydralumAndroidGui.HasBackground(st)
+
+# Hydra Chat tab: "clicking off the box stops typing" would also catch the tap on the on-screen Keyboard button, so
+# nothing could be typed on a phone. Closing the menu or leaving the tab still stops typing.
+if(typing && Input.GetMouseButtonDown(0)) clickPending = true;	// Android: no click-off (see rewrite-rules.txt)
+
+# The combined touch menu (Menu/) uses these parts of the PC tabs instead of repeating them.
+private static void MurderMyself()	internal static void MurderMyself()
+private static readonly string[] HandPatterns = 	internal static readonly string[] HandPatterns = 
+private static void SetPlayerInvisible(PlayerControl target)	internal static void SetPlayerInvisible(PlayerControl target)
+private static void AttemptMurder(PlayerControl target)	internal static void AttemptMurder(PlayerControl target)
+private static void AttemptTelekill(PlayerControl target)	internal static void AttemptTelekill(PlayerControl target)
+private static void AttemptFrameForKillingAll(PlayerControl target)	internal static void AttemptFrameForKillingAll(PlayerControl target)
+private static string BuildInfo(PlayerControl player, NetworkedPlayerInfo data)	internal static string BuildInfo(PlayerControl player, NetworkedPlayerInfo data)
+private static string GetRole(NetworkedPlayerInfo data)	internal static string GetRole(NetworkedPlayerInfo data)
+private IEnumerator DepleteSeekTimer()	internal IEnumerator DepleteSeekTimer()
+
+# Hydra's and Malum's GUILayout reuse-wrappers (ui/GUILayout.cs, UI/Utilities/GUILayout.cs; identical but for the
+# namespace) build an empty Il2CppReferenceArray with new(0). On the Android game that size-0 constructor returns a
+# null array and the whole static type fails to initialise, so the OLD menus drew nothing and spammed "GUIClips"
+# errors every frame. Build it from an empty managed array instead (the path every other call already uses and that
+# the pre-2.2.6 build used throughout), which the Android game is fine with.
+private static readonly Il2CppReferenceArray<GUILayoutOption> Empty = new(0);	private static readonly Il2CppReferenceArray<GUILayoutOption> Empty = new(System.Array.Empty<GUILayoutOption>());
+
+# The combined touch menu (Menu/) calls these host actions, which are private on PC.
+private static void KillAllPlayers(RoleTeamTypes? team = null)	internal static void KillAllPlayers(RoleTeamTypes? team = null)
+private static void KillAllPlayersInLobby()	internal static void KillAllPlayersInLobby()
+private static void InvisibleAllPlayers()	internal static void InvisibleAllPlayers()
+private static bool EndGame(GameOverReason reason, bool showAds = false)	internal static bool EndGame(GameOverReason reason, bool showAds = false)
+private static void Boom480()	internal static void Boom480()
+private static void Boom480Buffed()	internal static void Boom480Buffed()
+private static void SpawnLobby()	internal static void SpawnLobby()
+private static IEnumerator SpawnMapMultiple(byte mapId, int count)	internal static IEnumerator SpawnMapMultiple(byte mapId, int count)
+private static IEnumerator ClearAllSpawned()	internal static IEnumerator ClearAllSpawned()
+
+# The same arrays problem in the four places that build an IL2CPP array from a size: on .NET 10 a plain int picks the
+# "wrap this native pointer" constructor instead of the size one, so the array is garbage. A long picks the right one.
+new Il2CppStructArray<MeetingHud.VoterState>(__instance.playerStates.Length)	new Il2CppStructArray<MeetingHud.VoterState>((long)__instance.playerStates.Length)
+Arrays.Il2CppStructArray<MeetingHud.VoterState>(__instance.playerStates.	Arrays.Il2CppStructArray<MeetingHud.VoterState>((long)__instance.playerStates.
+new Il2CppStructArray<int>(0)	new Il2CppStructArray<int>(0L)
+new Il2CppStructArray<byte>(0)	new Il2CppStructArray<byte>(0L)
+
+# The combined touch menu shows the PC pop-up windows as pages of its own; these are the parts it shares with them.
+# Host Lobby Settings:
+private enum Kind { Number, Bool, Map }	internal enum Kind { Number, Bool, Map }
+private sealed class Row	internal sealed class Row
+private static readonly List<Row> _rows = new();	internal static readonly List<Row> _rows = new();
+private static readonly Dictionary<string, Row> _rowsByKey = new();	internal static readonly Dictionary<string, Row> _rowsByKey = new();
+private static float _nextRefresh;	internal static float _nextRefresh;
+private static bool _hasOptions;	internal static bool _hasOptions;
+private static bool _hasRoles;	internal static bool _hasRoles;
+private static readonly Dictionary<string, float> _pendingNumbers = new();	internal static readonly Dictionary<string, float> _pendingNumbers = new();
+private static readonly Dictionary<string, bool> _pendingBools = new();	internal static readonly Dictionary<string, bool> _pendingBools = new();
+private static string _nameInput = "";	internal static string _nameInput = "";
+private static string _status = "";	internal static string _status = "";
+private static List<string> _presets = new();	internal static List<string> _presets = new();
+private static readonly int[] MapIds = 	internal static readonly int[] MapIds = 
+private static string MapName(int id) => id switch	internal static string MapName(int id) => id switch
+private static void Refresh()	internal static void Refresh()
+private static void SetNumber(Row row, float value)	internal static void SetNumber(Row row, float value)
+private static void SetBool(Row row, bool value)	internal static void SetBool(Row row, bool value)
+private static string PresetPath(string name)	internal static string PresetPath(string name)
+private static void RefreshPresets()	internal static void RefreshPresets()
+private static void SavePreset()	internal static void SavePreset()
+private static void LoadPreset(string name)	internal static void LoadPreset(string name)
+private static void Apply(bool canApply)	internal static void Apply(bool canApply)
+private static string Format(float value, bool isInt)	internal static string Format(float value, bool isInt)
+# Doors (the window's own Update does the holding, so the lists only have to be reachable):
+private List<SystemTypes> _doorsToSpamOpen = new();	internal static List<SystemTypes> _doorsToSpamOpen = new();
+private List<SystemTypes> _doorsToSpamClose = new();	internal static List<SystemTypes> _doorsToSpamClose = new();
+# Console and RPC Console:
+private static List<string> _logEntries = new();	internal static List<string> _logEntries = new();
+private static readonly List<string> _logEntries = new();	internal static readonly List<string> _logEntries = new();
+private static readonly object _logLock = new();	internal static readonly object _logLock = new();
+# Pop-up Window Scales:
+private static readonly (string key, string label)[] Windows =	internal static readonly (string key, string label)[] Windows =
+# Themes, Outfits, Stuff:
+private static readonly (string name, string hex)[] Themes =	internal static readonly (string name, string hex)[] Themes =
+private static readonly (string name, string a, string b)[] Gradients =	internal static readonly (string name, string a, string b)[] Gradients =
+private static readonly string[] PresetTemplates =	internal static readonly string[] PresetTemplates =
+private static readonly string[] ColorNames =	internal static readonly string[] ColorNames =
+private static readonly (string left, string right)[] Rules =	internal static readonly (string left, string right)[] Rules =
+# Anti-Bot rows:
+private static string ColorName(int id)	internal static string ColorName(int id)
+private static string ColorHex(int id)	internal static string ColorHex(int id)
+private static string Ago(long ticks)	internal static string Ago(long ticks)
+# No chat pop-ups while the touch menu's own Chat page is open.
+HydralumChat.UpdateNotifications(ChatSection.IsOpen);	HydralumChat.UpdateNotifications(ChatSection.IsOpen || HydralumAndroid.Hydra.AndroidShared.ChatPageOpen);
+
+# A dummy that reports a body or calls a meeting broke the meeting screen. The player it copies has the same id, name and
+# look, so that player is the reporter instead: the dummy still walks there, and everyone sees the same thing.
+Utilities.OpenMeeting(dummy, info);	Utilities.OpenMeeting(DummySpawner.RealPlayers().Find(p => p.PlayerId == dummy.PlayerId) ?? dummy, info);
+Utilities.OpenMeeting(dummy, null);	Utilities.OpenMeeting(DummySpawner.RealPlayers().Find(p => p.PlayerId == dummy.PlayerId) ?? dummy, null);
+
+# The player lists are saved in the middle of a match, and a phone's storage can take long enough to make the game stutter.
+File.WriteAllText(FilePath, sb.ToString());	string text = sb.ToString(); HydralumAndroid.Malum.BackgroundFile.Write(FilePath, () => text);
+_nextSave = Time.unscaledTime + 10f;	_nextSave = Time.unscaledTime + 30f;
+File.WriteAllText(RecordedPath, JsonSerializer.Serialize(_recorded, new JsonSerializerOptions { WriteIndented = true }));	var copy = _recorded.ToArray(); HydralumAndroid.Hydra.BackgroundFile.Write(RecordedPath, () => JsonSerializer.Serialize(copy, new JsonSerializerOptions { WriteIndented = true }));

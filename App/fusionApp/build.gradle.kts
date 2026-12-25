@@ -1,0 +1,141 @@
+import java.util.Properties
+
+plugins {
+    id("com.android.application")
+    id("com.google.protobuf")
+    id("kotlin-parcelize")
+}
+
+// The menu itself, packed into the app: the setup screen puts these files in place.
+val menuDlls = rootDir.resolve("../Others/out")
+val menuPlugins = listOf("HydraMenu.dll", "HydralumMenu.dll", "MalumMenuPlus.dll")
+val menuPatchers = listOf("HydralumAndroidFixes.dll")
+val menuFiles = tasks.register<Zip>("menuFiles") {
+    from(menuDlls) { include(menuPlugins); into("plugins") }
+    from(menuDlls) { include(menuPatchers); into("patchers") }
+    archiveFileName = "hydralum.zip"
+    destinationDirectory = layout.buildDirectory.dir("menu-assets")
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+    val needed = (menuPlugins + menuPatchers).map { menuDlls.resolve(it) }
+    doFirst { needed.forEach { check(it.isFile) { "Build the menu first, missing: ${it.name}" } } }
+}
+tasks.named("preBuild") { dependsOn(menuFiles) }
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    implementation("androidx.core:core:1.19.0")
+    implementation("androidx.annotation:annotation:1.10.0")
+    implementation("androidx.appcompat:appcompat:1.8.0")
+    implementation("androidx.coordinatorlayout:coordinatorlayout:1.3.0")
+    implementation("com.google.android.material:material:1.14.0")
+    implementation("com.google.protobuf:protobuf-javalite:4.36.1")
+}
+
+// The key for public releases, made once by tools/make-release-key.ps1. Without it a release build comes out unsigned.
+val signing = Properties().apply {
+    val file = File(System.getenv("HYDRALUM_SIGNING") ?: (System.getProperty("user.home") + "/.android/hydralum-release.properties"))
+    if (file.isFile) file.reader().use { load(it) }
+}
+
+android {
+    namespace = "dev.allofus.fusioncore"
+    compileSdk = 37
+
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("menu-assets").get().asFile)
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all { it.maxHeapSize = "2g"; it.maxParallelForks = 3; it.systemProperty("shots", layout.buildDirectory.dir("shots").get().asFile.path) }
+        }
+    }
+
+    buildFeatures {
+        prefab = true
+        buildConfig = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    defaultConfig {
+        minSdk = 26
+        targetSdk = 36
+        applicationId = "com.newtabgames.hydralum"     // never change it: phones would see a different app
+        versionCode = 5
+        versionName = "1.0.0"
+        buildConfigField("String", "GAME_VERSION", "\"2026.12.1\"")     // the Among Us version the menu is built for
+        ndk {
+            abiFilters.add("arm64-v8a")
+            // abiFilters.add("armeabi-v7a")
+        }
+        externalNativeBuild {
+            cmake {
+                // Keeps this PC's folder names out of the app
+                val home = System.getProperty("user.home")
+                for (path in listOf(home, home.replace('\\', '/'), rootDir.path, rootDir.path.replace('\\', '/'))) {
+                    cppFlags("-ffile-prefix-map=$path=.")
+                }
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = File("./src/main/jni/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+
+    signingConfigs {
+        if (!signing.isEmpty) create("release") {
+            storeFile = File(signing.getProperty("file"))
+            storePassword = signing.getProperty("password")
+            keyAlias = signing.getProperty("alias")
+            keyPassword = signing.getProperty("password")
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.findByName("release")
+            vcsInfo.include = false
+            // we don't need minify tbh
+            isMinifyEnabled = false
+            //noinspection NotShrinkingResources
+            isShrinkResources = false
+            proguardFiles("proguard-unity.txt", getDefaultProguardFile("proguard-android-optimize.txt"))
+        }
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            keepDebugSymbols += listOf("*/armeabi-v7a/*.so", "*/arm64-v8a/*.so")
+        }
+    }
+
+    lint {
+        abortOnError = false
+    }
+}
+
+
+protobuf {
+    protoc {
+        artifact = "com.google.protobuf:protoc:4.35.1"
+    }
+    generateProtoTasks {
+        all().forEach { task ->
+            task.builtins {
+                create("java") {
+                    option("lite")
+                }
+            }
+        }
+    }
+}

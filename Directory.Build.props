@@ -1,0 +1,38 @@
+<Project>
+  <!-- Hydralum Android (FusionCore / BepInEx Fusion) build settings shared by every project here.
+       The PC sources are compiled as-is from their own folders; nothing in Hydra-main or MalumMenuPlus
+       is edited. Android-only code lives in Shared/ and in each project's folder. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>preview</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants>$(DefineConstants);ANDROID</DefineConstants>
+    <!-- The PC source trees. Default: this folder sits at <Combination>/Others/AndroidVer/HydralumAndroid.
+         Override with -p:HydraSrc=...\Hydra-main\src\ -p:MalumSrc=...\MalumMenu-main\src\ -->
+    <CombinationRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\..\'))</CombinationRoot>
+    <HydraSrc Condition="'$(HydraSrc)' == ''">$(CombinationRoot)Hydra-main\src\</HydraSrc>
+    <MalumSrc Condition="'$(MalumSrc)' == ''">$(CombinationRoot)MalumMenuPlus\MalumMenu-main\src\</MalumSrc>
+
+    <!-- Local-only files, not in git (see .gitignore):
+           Others\refs\interop  Android game interop DLLs, generated from the game (tools\InteropGen)
+           Others\refs\bepinex  FusionCore's BepInEx core DLLs
+           Others\out           build output
+         Override with e.g. -p:AndroidInteropDir=C:\path\to\interop\ -->
+    <HydralumLocalDir>$(MSBuildThisFileDirectory)Others\</HydralumLocalDir>
+    <AndroidInteropDir Condition="'$(AndroidInteropDir)' == ''">$(HydralumLocalDir)refs\interop\</AndroidInteropDir>
+    <AndroidBepInExDir Condition="'$(AndroidBepInExDir)' == ''">$(HydralumLocalDir)refs\bepinex\</AndroidBepInExDir>
+    <AndroidOutDir Condition="'$(AndroidOutDir)' == ''">$(HydralumLocalDir)out\</AndroidOutDir>
+
+    <!-- Keep local folder paths (user name etc.) out of the built DLLs and their debug info. -->
+    <Deterministic>true</Deterministic>
+    <PathMap>$(CombinationRoot)=/src/</PathMap>
+    <NoWarn>$(NoWarn);CA2255</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(IsHydralumPlugin)' == 'true'">
+    <AndroidGameDll Include="$(AndroidInteropDir)*.dll" Exclude="$(AndroidInteropDir)Il2CppInterop.*.dll;$(AndroidInteropDir)Sentry*.dll;$(AndroidInteropDir)io.sentry*.dll" />
+    <AndroidCoreDll Include="$(AndroidBepInExDir)*.dll" />
+    <Reference Include="@(AndroidGameDll);@(AndroidCoreDll)" Private="false" />
+    <Compile Condition="'$(HydralumSharedLayer)' != 'false'" Include="$(MSBuildThisFileDirectory)Shared\*.cs" Link="Android\Shared\%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

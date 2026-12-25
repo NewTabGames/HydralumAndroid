@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Build-time helper for the Hydralum Android projects:
+         rewrite <rules.txt> <outDir> <listFile> <rootDir>   compile-time source substitutions
+         strip <assembly.dll>                                    remove [BepInProcess] filters -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Mono.Cecil" Version="0.11.6" />
+  </ItemGroup>
+</Project>

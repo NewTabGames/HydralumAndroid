@@ -1,0 +1,23 @@
+# Hydra/Malum settings that are not meant to get a row in the touch menu, so the build doesn't list them as missing.
+# Name as printed in menu-missing.txt, then a tab, then why.
+Malum  showCustomFriendCodeFeatures	only hid the friend code rows
+Malum  customFriendCode	new accounts only, which signing in through Hydralum never makes
+Malum  zoomOut	set by the Zoom Out slider
+Malum  radarLocked	a button on the radar itself
+Malum  radarX	where the radar sits; drag it
+Malum  radarY	where the radar sits; drag it
+Malum  replayMask	a button on the replay window itself
+Malum  loadProfile	nothing on PC sets it; Settings > Config > Load does the same
+Malum  saveProfile	nothing on PC sets it; Settings > Config > Update does the same
+Malum  reportBody	nothing on PC sets it; Players > a player has Report Body
+Malum  telekillPlayer	nothing on PC sets it; Players > a player has the kill that teleports to them
+Malum  showScriptingConsole	the scripting add-on isn't part of the Android version
+Malum  showKeybindSettings	phones have no keys to bind; everything the keys did has a row
+Malum  showConsole	its window belonged to the old menu; Settings > Console
+Malum  showDebugConsole	its window belonged to the old menu; Settings > Console
+Malum  showChatLog	its window belonged to the old menu; Looks & Chat > Chat Log
+Malum  showDoorsMenu	its window belonged to the old menu; Ship has the doors
+Malum  showProtectMenu	its window belonged to the old menu; Host > Protect
+Malum  showTasksMenu	its window belonged to the old menu; Self > Tasks
+Malum  showHostSettings	its window belonged to the old menu; Host > Lobby Settings
+Malum  showWindowScales	sizes of those old windows

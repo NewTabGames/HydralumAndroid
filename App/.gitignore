@@ -1,0 +1,7 @@
+.gradle/
+.kotlin/
+.cxx/
+build/
+local.properties
+# FusionCore's runtime files, from its own repo
+fusionApp/src/main/assets/

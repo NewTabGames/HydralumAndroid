@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The combined touch menu (Android only). Building it also builds Hydra and MalumMenuPlus, which it controls. -->
+  <PropertyGroup>
+    <IsHydralumPlugin>true</IsHydralumPlugin>
+    <HydralumSharedLayer>false</HydralumSharedLayer>
+    <AssemblyName>HydralumMenu</AssemblyName>
+    <RootNamespace>HydralumMobile</RootNamespace>
+    <Product>Hydralum Menu</Product>
+    <Version>1.0.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <DebugType>embedded</DebugType>
+    <!-- CS0436: AndroidBrand.cs is compiled into all three plugins; use this one's copy. -->
+    <NoWarn>$(NoWarn);CS0436</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\AndroidBrand.cs" Link="AndroidBrand.cs" />
+    <EmbeddedResource Include="logo.png" LogicalName="logo.png" />
+    <ProjectReference Include="..\Hydra\HydraMenu.Android.csproj" Private="false" />
+    <ProjectReference Include="..\Malum\MalumMenu.Android.csproj" Private="false" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <HydralumToolDll>$(MSBuildThisFileDirectory)..\tools\HydralumAndroidTool\bin\Release\net10.0\HydralumAndroidTool.dll</HydralumToolDll>
+  </PropertyGroup>
+
+  <!-- Copy the DLL out, then list every Hydra/Malum setting that has no row in this menu yet. -->
+  <Target Name="HydralumCopyOut" AfterTargets="Build">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(AndroidOutDir)" />
+    <Exec Command="dotnet &quot;$(HydralumToolDll)&quot; coverage &quot;$(AndroidOutDir)MalumMenuPlus.dll&quot; &quot;$(AndroidOutDir)HydraMenu.dll&quot; &quot;$(TargetPath)&quot; &quot;$(AndroidOutDir)menu-missing.txt&quot; &quot;$(MSBuildThisFileDirectory)left-out.txt&quot;" />
+  </Target>
+</Project>

@@ -1,0 +1,32 @@
+# Local-only files: build output, game interop DLLs (generated from the game; not ours to publish),
+# FusionCore's BepInEx/tool binaries, scratch. tools/get-build-files.ps1 downloads them.
+Others/
+
+# Build output
+bin/
+obj/
+out/
+
+# No binaries in the repo
+*.dll
+*.pdb
+*.apk
+*.so
+*.dat
+
+# IDE / OS
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+Thumbs.db
+.DS_Store
+
+# Signing keys and settings for this computer
+*.jks
+*.keystore
+local.properties
+
+# FusionCore's runtime files (tools/get-build-files.ps1 downloads them)
+*.zip

@@ -1,0 +1,133 @@
+package dev.allofus.fusioncore.setup;
+
+import static org.junit.Assert.*;
+
+import org.junit.*;
+import org.junit.rules.TemporaryFolder;
+
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.*;
+
+public class ModFilesTest {
+    @Rule public TemporaryFolder temp = new TemporaryFolder();
+    private File root;
+    private List<ModFiles.Item> one, two;
+
+    @Before public void start() {
+        root = new File(temp.getRoot(), "BepInEx");
+        one = List.of(dll("plugins/HydraMenu.dll", 1), dll("plugins/HydralumMenu.dll", 2), dll("plugins/MalumMenuPlus.dll", 3), dll("patchers/HydralumAndroidFixes.dll", 4));
+        two = List.of(dll("plugins/HydraMenu.dll", 5), dll("plugins/HydralumMenu.dll", 6), dll("plugins/MalumMenuPlus.dll", 3), dll("patchers/HydralumAndroidFixes.dll", 4));
+    }
+
+    static ModFiles.Item dll(String path, int seed) {
+        byte[] b = new byte[5000 + seed];
+        new Random(seed).nextBytes(b);
+        b[0] = 'M'; b[1] = 'Z';
+        return new ModFiles.Item(path, b);
+    }
+
+    private File f(String path) { return new File(root, path); }
+    private void put(String path, byte[] b) throws IOException { f(path).getParentFile().mkdirs(); Files.write(f(path).toPath(), b); }
+    private void good(List<ModFiles.Item> items) throws IOException {
+        for (var i : items) assertArrayEquals(i.path(), i.bytes(), Files.readAllBytes(f(i.path()).toPath()));
+    }
+
+    @Test public void freshThenNothingToDo() throws IOException {
+        assertEquals(4, ModFiles.place(root, one, false).written.size());
+        good(one);
+        assertTrue(ModFiles.place(root, one, false).written.isEmpty());
+        try (var all = Files.walk(root.toPath())) { assertFalse(all.anyMatch(p -> p.toString().endsWith(".part"))); }
+    }
+
+    @Test public void appUpdateReplacesOnlyWhatChanged() throws IOException {
+        ModFiles.place(root, one, false);
+        assertEquals(List.of("HydraMenu.dll", "HydralumMenu.dll"), ModFiles.place(root, two, false).written);
+        good(two);
+    }
+
+    @Test public void copiedByHandBeforeTheApp() throws IOException {
+        for (var i : two) put(i.path(), i.bytes());
+        ModFiles.place(root, one, false);
+        good(one);
+    }
+
+    @Test public void missingEmptyAndBrokenAreFixed() throws IOException {
+        ModFiles.place(root, one, false);
+        assertTrue(f("plugins/HydraMenu.dll").delete());
+        put("plugins/HydralumMenu.dll", new byte[0]);
+        put("plugins/MalumMenuPlus.dll", "<html>not a dll</html>".repeat(100).getBytes());
+        assertEquals(3, ModFiles.place(root, one, false).written.size());
+        good(one);
+    }
+
+    @Test public void swappedByHandStaysUntilPutBack() throws IOException {
+        ModFiles.place(root, one, false);
+        put("plugins/HydraMenu.dll", dll("x", 9).bytes());
+        var r = ModFiles.place(root, one, false);
+        assertEquals(List.of("HydraMenu.dll"), r.changed);
+        assertTrue(r.written.isEmpty());
+        assertEquals(List.of("HydraMenu.dll"), ModFiles.place(root, one, true).written);
+        good(one);
+    }
+
+    @Test public void extraCopiesMoveOutAndOtherModsStay() throws IOException {
+        byte[] b = dll("x", 9).bytes();
+        for (String p : new String[]{"plugins/HydraMenu (1).dll", "plugins/sub/HydralumMenu.dll", "plugins/HydralumAndroidFixes.dll", "patchers/MalumMenuPlus - Copy.dll", "plugins/Reactor.dll", "plugins/HydraMenuExtras.dll", "plugins/notes.txt"}) put(p, b);
+        var r = ModFiles.place(root, one, false);
+        assertEquals(4, r.setAside.size());
+        assertEquals(new TreeSet<>(List.of("Reactor.dll", "HydraMenuExtras.dll")), new TreeSet<>(r.others));
+        assertEquals(4, f("old-files").list().length);
+        assertTrue(f("plugins/Reactor.dll").isFile() && f("plugins/notes.txt").isFile());
+        good(one);
+        put("plugins/HydraMenu (1).dll", b);
+        ModFiles.place(root, one, false);
+        assertEquals("a second one with the same name is kept too", 5, f("old-files").list().length);
+    }
+
+    @Test public void configOnlyChangesThatLine() throws IOException {
+        put("config/BepInEx.cfg", "A = true\r\n# DumpDummyAssemblies = true?\r\nDumpDummyAssemblies = true\r\nUpdateInteropAssemblies = true\r\n".getBytes());
+        ModFiles.fixConfig(f("config/BepInEx.cfg"));
+        assertEquals("A = true\r\n# DumpDummyAssemblies = true?\r\nDumpDummyAssemblies = false\r\nUpdateInteropAssemblies = true\r\n", Files.readString(f("config/BepInEx.cfg").toPath()));
+        ModFiles.fixConfig(f("config/none.cfg"));
+    }
+
+    @Test public void oldGameData() throws IOException {
+        File assets = temp.newFolder("Assets"), marker = new File(assets, ".fusion_copied");
+        assertFalse(ModFiles.gameDataIsOld(assets, 5_000_000L));
+        assertTrue(marker.createNewFile() && marker.setLastModified(10_000_000L));
+        assertTrue(ModFiles.gameDataIsOld(assets, 20_000_000L));
+        assertFalse(ModFiles.gameDataIsOld(assets, 5_000_000L));
+    }
+
+    @Test public void lastStart() throws IOException {
+        File log = f("LogOutput.log");
+        assertEquals(ModFiles.Start.NONE, ModFiles.lastStart(log, 0).result());
+        assertEquals(ModFiles.Start.STOPPED, ModFiles.lastStart(log, 1000).result());
+        put("LogOutput.log", "[Info   :Hydralum Menu] Hydralum Menu ready\n".getBytes());
+        assertEquals(ModFiles.Start.LOADED, ModFiles.lastStart(log, 1000).result());
+        assertEquals("an older log says nothing about this start", ModFiles.Start.STOPPED, ModFiles.lastStart(log, System.currentTimeMillis() + 60_000).result());
+        put("LogOutput.log", "[Message:   BepInEx] Preloader started\n".getBytes());
+        assertEquals(ModFiles.Start.STOPPED, ModFiles.lastStart(log, 0).result());
+        put("LogOutput.log", "[Error  :   BepInEx] Error loading [MalumMenuPlus 3.3.0+752c9d2af1e5]: x\nHydralum Menu ready\n".getBytes());
+        assertEquals(new ModFiles.LastStart(ModFiles.Start.PLUGIN_FAILED, "MalumMenuPlus 3.3.0"), ModFiles.lastStart(log, 0));
+    }
+
+    @Test public void versions() {
+        assertEquals(0, ModFiles.compareVersions("2026.12.1", "2026.12.1"));
+        assertEquals(-1, ModFiles.compareVersions("2026.9.30", "2026.12.1"));
+        assertEquals(1, ModFiles.compareVersions("2026.12.1.1", "2026.12.1"));
+        assertEquals(1, ModFiles.compareVersions("2027.1.2s", "2026.12.1"));
+        assertEquals(-1, ModFiles.compareVersions("null", "2026.12.1"));
+    }
+
+    @Test public void theRealBundle() throws IOException {
+        File zip = new File("build/menu-assets/hydralum.zip");
+        List<ModFiles.Item> real = ModFiles.read(new FileInputStream(zip));
+        assertEquals(new TreeSet<>(List.of("plugins/HydraMenu.dll", "plugins/HydralumMenu.dll", "plugins/MalumMenuPlus.dll", "patchers/HydralumAndroidFixes.dll")),
+                new TreeSet<>(real.stream().map(ModFiles.Item::path).toList()));
+        ModFiles.place(root, real, false);
+        good(real);
+    }
+}

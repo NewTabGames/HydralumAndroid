@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Android build of MalumMenuPlus. Compiles MalumMenuPlus/MalumMenu-main/src unchanged plus the Android layer. -->
+  <PropertyGroup>
+    <IsHydralumPlugin>true</IsHydralumPlugin>
+    <AssemblyName>MalumMenuPlus</AssemblyName>
+    <RootNamespace>MalumMenu</RootNamespace>
+    <VersionPrefix>3.4.0</VersionPrefix>
+    <Description>all play and no cheats makes among us a dull game</Description>
+    <Authors>scp222thj, astra1dev</Authors>
+    <DebugType>embedded</DebugType>
+    <DefineConstants>$(DefineConstants);MALUM</DefineConstants>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <EnableDefaultEmbeddedResourceItems>false</EnableDefaultEmbeddedResourceItems>
+    <PcSrc>$(MalumSrc)</PcSrc>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BepInEx.AutoPlugin" Version="1.1.0" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="$(PcSrc)**\*.cs" Exclude="$(PcSrc)bin\**;$(PcSrc)obj\**" Link="PC\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="*.cs" />
+    <!-- Same resource names as the PC build (RootNamespace + folder + file). -->
+    <EmbeddedResource Include="$(PcSrc)grid\*.json" LogicalName="MalumMenu.grid.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(PcSrc)resources\*.png" LogicalName="MalumMenu.resources.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <!-- The combined touch menu (Menu/) reads and sets this menu's settings. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="HydralumMenu" />
+  </ItemGroup>
+
+  <Import Project="..\tools\Android.targets" />
+</Project>

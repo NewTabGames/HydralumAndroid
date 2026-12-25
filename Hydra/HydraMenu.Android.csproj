@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Android build of Hydra. Compiles Hydra-main/src unchanged plus the Android layer. -->
+  <PropertyGroup>
+    <IsHydralumPlugin>true</IsHydralumPlugin>
+    <AssemblyName>HydraMenu</AssemblyName>
+    <RootNamespace>HydraMenu</RootNamespace>
+    <Product>Hydra</Product>
+    <Version>2.3.0</Version>
+    <DefineConstants>$(DefineConstants);HYDRA</DefineConstants>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <PcSrc>$(HydraSrc)</PcSrc>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- BepInEx.PluginInfoProps generates MyPluginInfo (GUID/name/version) like the PC build. -->
+    <PackageReference Include="BepInEx.PluginInfoProps" Version="2.*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="$(PcSrc)**\*.cs" Exclude="$(PcSrc)bin\**;$(PcSrc)obj\**" Link="PC\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="*.cs" />
+  </ItemGroup>
+
+  <!-- The combined touch menu (Menu/) reads and sets this menu's settings. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="HydralumMenu" />
+  </ItemGroup>
+
+  <Import Project="..\tools\Android.targets" />
+</Project>

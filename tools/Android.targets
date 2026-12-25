@@ -1,0 +1,43 @@
+<Project>
+  <!-- Hydralum Android build steps (imported by each plugin project):
+       1. Build the helper tool once.
+       2. Before compiling: rewrite PC source files that need an Android substitution (rules in
+          rewrite-rules.txt) into obj/, and compile those copies instead. The PC files are never touched.
+       3. After compiling: strip the PC-only [BepInProcess("Among Us.exe")] filter from the assembly.
+       4. Copy the finished DLL to $(AndroidOutDir) (Others/out/ by default). -->
+  <PropertyGroup>
+    <HydralumToolProject>$(MSBuildThisFileDirectory)HydralumAndroidTool\HydralumAndroidTool.csproj</HydralumToolProject>
+    <HydralumToolDll>$(MSBuildThisFileDirectory)HydralumAndroidTool\bin\Release\net10.0\HydralumAndroidTool.dll</HydralumToolDll>
+    <HydralumRewriteRules>$(MSBuildThisFileDirectory)..\rewrite-rules.txt</HydralumRewriteRules>
+    <HydralumRewriteDir>$(MSBuildProjectDirectory)\obj\android-rewritten\</HydralumRewriteDir>
+    <HydralumRewriteList>$(MSBuildProjectDirectory)\obj\android-rewritten.list</HydralumRewriteList>
+  </PropertyGroup>
+
+  <Target Name="HydralumBuildTool">
+    <MSBuild Projects="$(HydralumToolProject)" Targets="Restore" Properties="Configuration=Release;IsHydralumPlugin=false" />
+    <MSBuild Projects="$(HydralumToolProject)" Targets="Build" Properties="Configuration=Release;IsHydralumPlugin=false" />
+  </Target>
+
+  <Target Name="HydralumRewriteSources" BeforeTargets="CoreCompile" DependsOnTargets="HydralumBuildTool">
+    <RemoveDir Directories="$(HydralumRewriteDir)" />
+    <Exec Command="dotnet &quot;$(HydralumToolDll)&quot; rewrite &quot;$(HydralumRewriteRules)&quot; &quot;$(HydralumRewriteDir).&quot; &quot;$(HydralumRewriteList)&quot; &quot;$(PcSrc).&quot;" />
+    <ReadLinesFromFile File="$(HydralumRewriteList).orig">
+      <Output TaskParameter="Lines" ItemName="_HydralumRewrittenOriginal" />
+    </ReadLinesFromFile>
+    <ReadLinesFromFile File="$(HydralumRewriteList).new">
+      <Output TaskParameter="Lines" ItemName="_HydralumRewrittenCopy" />
+    </ReadLinesFromFile>
+    <ItemGroup>
+      <Compile Remove="@(_HydralumRewrittenOriginal)" />
+      <Compile Include="@(_HydralumRewrittenCopy)" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="HydralumStripProcessFilter" AfterTargets="CoreCompile" BeforeTargets="CopyFilesToOutputDirectory" DependsOnTargets="HydralumBuildTool">
+    <Exec Command="dotnet &quot;$(HydralumToolDll)&quot; strip &quot;@(IntermediateAssembly->'%(FullPath)')&quot; &quot;$(AndroidInteropDir).&quot; &quot;$(AndroidBepInExDir).&quot;" />
+  </Target>
+
+  <Target Name="HydralumCopyOut" AfterTargets="Build">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(AndroidOutDir)" />
+  </Target>
+</Project>

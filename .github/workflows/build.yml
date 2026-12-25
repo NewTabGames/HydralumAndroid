@@ -1,0 +1,163 @@
+name: Build & Release
+
+on:
+  push:
+    branches: [ "main" ]
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ANDROID_REPO: Others/AndroidVer/HydralumAndroid
+
+jobs:
+  build:
+    name: Build & Package
+    runs-on: windows-latest
+    timeout-minutes: 60
+    outputs:
+      signed: ${{ steps.key.outputs.signed }}
+
+    steps:
+    # The menus are compiled from the PC repo's sources, so both repos are laid out the way the build expects.
+    - name: Checkout PC Repository
+      uses: actions/checkout@v5
+      with:
+        repository: NewTabGames/Hydralum
+        ref: main
+        persist-credentials: false
+
+    - name: Checkout Android Repository
+      uses: actions/checkout@v5
+      with:
+        path: ${{ env.ANDROID_REPO }}
+        persist-credentials: false
+
+    - name: Setup .NET SDK
+      uses: actions/setup-dotnet@v5
+      with:
+        dotnet-version: '10.0.x'
+
+    - name: Setup Java
+      uses: actions/setup-java@v5
+      with:
+        distribution: temurin
+        java-version: '21'
+
+    - name: Cache Packages
+      uses: actions/cache@v5
+      with:
+        path: |
+          ~/.nuget/packages
+          ~/.gradle/caches
+          ~/.gradle/wrapper
+        key: ${{ runner.os }}-packages-${{ hashFiles('Others/AndroidVer/HydralumAndroid/**/*.csproj', 'Others/AndroidVer/HydralumAndroid/App/**/*.kts', 'Others/AndroidVer/HydralumAndroid/App/gradle/wrapper/gradle-wrapper.properties') }}
+        restore-keys: |
+          ${{ runner.os }}-packages-
+
+    - name: Download FusionCore and the Game Libraries
+      working-directory: ${{ env.ANDROID_REPO }}
+      shell: pwsh
+      run: ./tools/get-build-files.ps1
+
+    - name: Build the Menus
+      working-directory: ${{ env.ANDROID_REPO }}
+      shell: pwsh
+      run: |
+        dotnet build Menu/HydralumMenu.Android.csproj -c Release
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        dotnet build Patcher/HydralumAndroidFixes.csproj -c Release
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+    - name: Upload DLL Artifacts
+      uses: actions/upload-artifact@v6
+      with:
+        name: Hydralum-Android-DLLs
+        path: ${{ env.ANDROID_REPO }}/Others/out/*.dll
+        if-no-files-found: error
+
+    - name: Accept Android SDK Licenses
+      shell: bash
+      run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager.bat" --licenses > /dev/null || true
+
+    - name: Test the App
+      working-directory: ${{ env.ANDROID_REPO }}/App
+      shell: pwsh
+      run: ./gradlew.bat :fusionApp:testDebugUnitTest --console=plain
+
+    # With the release key in the repo's secrets this makes a real release APK. Without it (and always for pull
+    # requests) a throwaway key is used: that APK installs and works, but can't update or be updated by a release.
+    - name: Prepare the Signing Key
+      id: key
+      shell: pwsh
+      env:
+        KEY: ${{ github.event_name != 'pull_request' && secrets.HYDRALUM_KEY || '' }}
+        PASSWORD: ${{ github.event_name != 'pull_request' && secrets.HYDRALUM_KEY_PASSWORD || '' }}
+      run: |
+        $jks = "$env:RUNNER_TEMP/hydralum.jks"
+        if ($env:KEY -and $env:PASSWORD) {
+          [IO.File]::WriteAllBytes($jks, [Convert]::FromBase64String($env:KEY.Trim()))
+          $signed = 'true'
+        } else {
+          $env:PASSWORD = [Guid]::NewGuid().ToString('N')
+          keytool -genkeypair -keystore $jks -storetype PKCS12 -alias hydralum -keyalg RSA -keysize 2048 -validity 365 -dname 'CN=Hydralum test build' -storepass:env PASSWORD
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $signed = 'false'
+        }
+        [IO.File]::WriteAllText("$env:RUNNER_TEMP/hydralum.properties", "file=$($jks.Replace('\', '/'))`nalias=hydralum`npassword=$env:PASSWORD`n")
+        "signed=$signed" >> $env:GITHUB_OUTPUT
+
+    - name: Build the APK
+      working-directory: ${{ env.ANDROID_REPO }}/App
+      shell: pwsh
+      env:
+        HYDRALUM_SIGNING: ${{ runner.temp }}/hydralum.properties
+      run: ./gradlew.bat :fusionApp:assembleRelease --console=plain
+
+    - name: Name the APK
+      id: apk
+      if: always()
+      shell: pwsh
+      run: |
+        Remove-Item -Force -ErrorAction SilentlyContinue "$env:RUNNER_TEMP/hydralum.jks", "$env:RUNNER_TEMP/hydralum.properties"
+        $app = "$env:ANDROID_REPO/App/fusionApp"
+        $built = "$app/build/outputs/apk/release/fusionApp-release.apk"
+        if (-not (Test-Path $built)) { exit 0 }
+        $version = [regex]::Match((Get-Content -Raw "$app/build.gradle.kts"), 'versionName = "([^"]+)"').Groups[1].Value
+        $name = if ('${{ steps.key.outputs.signed }}' -eq 'true') { "Hydralum-Android-$version" } else { "Hydralum-Android-$version-test" }
+        New-Item -ItemType Directory -Force apk | Out-Null
+        Copy-Item $built "apk/$name.apk"
+        "name=$name" >> $env:GITHUB_OUTPUT
+
+    - name: Upload APK Artifact
+      uses: actions/upload-artifact@v6
+      with:
+        name: ${{ steps.apk.outputs.name }}
+        path: apk/*.apk
+        if-no-files-found: error
+
+  # Only a tag whose APK has the real key becomes a release.
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') && needs.build.outputs.signed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+    - name: Download APK
+      uses: actions/download-artifact@v6
+      with:
+        pattern: Hydralum-Android-*
+        path: files
+
+    - name: Publish GitHub Release
+      uses: softprops/action-gh-release@v3
+      with:
+        files: files/**/*.apk
+        generate_release_notes: true

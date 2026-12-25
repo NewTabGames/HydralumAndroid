@@ -1,0 +1,498 @@
+// Draws one row and keeps it in step with the setting behind it. The settings can change from anywhere (the old
+// menus, a profile being loaded, a cheat switching itself off), so the open page is re-read a few times a second.
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace HydralumMobile;
+
+internal sealed class RowView
+{
+    internal readonly Row Row;
+    internal readonly float Top, Height;
+    internal bool IsSlider => slider != null;
+
+    private readonly MenuWindow window;
+    private TextMeshProUGUI value, name, verb;
+    private float sureUntil;
+    private Image track, fill;
+    private RectTransform knob;
+    private Slider slider;
+    private float sliderShown;
+    private bool failed, dropped, darkKnob;
+    private bool? shownOn, shownEmpty;       // what the switch and the typed value are painted for
+    private Image knobFace;
+
+    internal RowView(MenuWindow window, Row row, RectTransform parent, float y, float width)
+    {
+        this.window = window;
+        Row = row;
+        Top = y;
+        Height = row.Kind switch
+        {
+            RowKind.Heading => BuildHeading(parent, y, width),
+            RowKind.Info => BuildInfo(parent, y, width),
+            RowKind.Slider => BuildSlider(parent, y, width),
+            _ => BuildLine(parent, y, width),
+        };
+        Refresh();
+    }
+
+    private float BuildHeading(RectTransform parent, float y, float width)
+    {
+        var label = Kit.Label("Heading", parent, Row.Label, Style.SmallSize, Style.Accent, TextAlignmentOptions.BottomLeft, wrap: true);
+        float text = Mathf.Max(20f, Kit.TextHeight(label, width - Style.Pad * 2));
+        Kit.Across(label.rectTransform, y + 12f, text, Style.Pad, Style.Pad);
+        return text + 18f;
+    }
+
+    private float BuildInfo(RectTransform parent, float y, float width)
+    {
+        string text = Row.Label;
+        if (Row.GetText != null) Guard(() => text = Row.GetText());   // measure the real text
+        value = Kit.Label("Info", parent, text, Style.SmallSize, Style.Muted, TextAlignmentOptions.TopLeft, wrap: true, rich: Row.Rich);
+        valueWidth = width - Style.Pad * 2;
+        valueHeight = Kit.TextHeight(value, valueWidth);
+        Kit.Across(value.rectTransform, y + 10f, valueHeight, Style.Pad, Style.Pad);
+        return valueHeight + 20f;
+    }
+
+    // Name (and note) on the left, the control on the right. When there isn't room for both side by side, the
+    // buttons or the value go on their own line underneath.
+    private float BuildLine(RectTransform parent, float y, float width)
+    {
+        // Rows that go somewhere or flip something can be tapped anywhere; Action rows only on their button, so a
+        // stray tap while scrolling doesn't run anything.
+        bool wholeRow = Row.Kind is not (RowKind.Action or RowKind.Number);
+        Image back = wholeRow ? Kit.Button("Row", parent, Style.Over(Style.Page), Tap) : Kit.Box("Row", parent, Style.Over(Style.Page));
+        RectTransform root = back.rectTransform;
+
+        float controls = 0;                       // how much the controls take on the right
+        var buttons = new List<RectTransform>();  // the ones that can move underneath
+        switch (Row.Kind)
+        {
+            case RowKind.Switch:
+                track = Kit.Box("Track", root, Style.Control);
+                Kit.MiddleRight(track.rectTransform, Style.Pad, 46f, 24f);
+                knobFace = Kit.Box("Knob", track.transform, Style.Knob);
+                knob = knobFace.rectTransform;
+                Kit.Round(track, 12f);
+                Kit.Round(knobFace, 9f);
+                Kit.TopLeft(knob, 3f, 3f, 18f, 18f);
+                controls = 46f + 14f;
+                break;
+
+            case RowKind.Option:
+            case RowKind.Check:
+                track = Kit.Box("Tick", root, Style.Control);
+                Kit.MiddleRight(track.rectTransform, Style.Pad, 20f, 20f);
+                var hole = Kit.Box("Hole", track.transform, Style.SolidPage);
+                Kit.Fill(hole.rectTransform, 2f, 2f, 2f, 2f);
+                fill = Kit.Box("Chosen", track.transform, Style.Accent);
+                Kit.Fill(fill.rectTransform, 5f, 5f, 5f, 5f);
+                bool one = Row.Kind == RowKind.Option;        // a circle where you pick one, a rounded square where you tick several
+                Kit.Round(track, one ? 10f : 6f);
+                Kit.Round(hole, one ? 8f : 4.5f);
+                Kit.Round(fill, one ? 5f : 2.5f);
+                controls = 20f + 14f;
+                break;
+
+            case RowKind.Link:
+                var arrow = Kit.Label("Arrow", root, ">", Style.TextSize, Style.Muted, TextAlignmentOptions.Right);
+                Kit.MiddleRight(arrow.rectTransform, Style.Pad, 14f, Style.OneLine + 4f);
+                controls = 14f + 12f;
+                break;
+
+            case RowKind.Action:
+                verb = AddButton(root, Row.Verb, Style.Pad, 0, Tap, buttons);
+                controls = buttons[0].sizeDelta.x + 14f;
+                if (Row.OtherVerb == null) break;
+                AddButton(root, Row.OtherVerb, Style.Pad + buttons[0].sizeDelta.x + 8f, 0, () => { Press(Row.OtherRun); window.RefreshSoon(); }, buttons);
+                controls += buttons[1].sizeDelta.x + 8f;
+                break;
+
+            case RowKind.Number:
+                AddButton(root, "+", Style.Pad, StepWidth, () => Nudge(1), buttons).fontSize = 20f;
+                AddButton(root, "-", Style.Pad + NumberWidth - StepWidth, StepWidth, () => Nudge(-1), buttons).fontSize = 20f;
+                value = AddButton(root, "", Style.Pad + StepWidth + 4f, NumberWidth - StepWidth * 2 - 8f, TypeNumber, buttons);
+                Kit.Paint(value, Style.Accent);
+                controls = NumberWidth + 10f;
+                break;
+        }
+
+        float left = Style.Pad + (Row.Mark.HasValue ? 22f : 0f);
+        float wide = width - left - Style.Pad;
+        name = Kit.Label("Name", root, Row.Label, Style.TextSize, Style.Text, wrap: true, rich: Row.Rich);
+        if (Row.LiveLabel != null) Guard(() => name.text = Row.LiveLabel() ?? "");
+        if (Row.NeedsHost)
+        {
+            var mark = Kit.Label("Host", root, "HOST", Style.MarkSize, Style.Host);
+            host = mark.rectTransform;
+            hostWidth = Kit.TextWidth(mark) + 1f;
+        }
+        float hostRoom = Row.NeedsHost ? hostWidth + 8f : 0f;
+
+        bool hasValue = Row.Kind is RowKind.Link or RowKind.Text && Row.GetText != null;
+        if (hasValue)
+        {
+            value = Kit.Label("Value", root, "", Style.SmallSize, Row.Kind == RowKind.Text ? Style.Accent : Style.Muted, TextAlignmentOptions.Right, wrap: true, rich: Row.Rich);
+            Guard(() => value.text = ValueText(out _));
+            valueColumn = width * (Row.Kind == RowKind.Text ? 0.5f : 0.42f) - controls;
+        }
+
+        // Too narrow for its longest word, or for the value: use the line underneath.
+        float beside = wide - controls - (hasValue ? valueColumn + 6f : 0f);
+        nameTooWide = (buttons.Count > 0 || hasValue) && Kit.WordWidth(name) > beside - hostRoom;
+        bool below = nameTooWide || (hasValue && Kit.TextWidth(value) > valueColumn);
+        valueBelow = hasValue && below;
+        float textWidth = !below ? beside : hasValue ? wide - controls : wide;
+
+        nameWidth = textWidth - hostRoom;
+        nameHeight = Mathf.Max(20f, Kit.TextHeight(name, nameWidth));
+        float text = nameHeight;
+        TextMeshProUGUI note = null;
+        float noteHeight = 0;
+        if (!string.IsNullOrEmpty(Row.Note))
+        {
+            note = Kit.Label("Note", root, Row.Note, Style.NoteSize, Style.Muted, wrap: true);
+            noteHeight = Kit.TextHeight(note, textWidth);
+            text += noteHeight + 2f;
+        }
+        float under = 0;
+        if (valueBelow)
+        {
+            valueWidth = wide - controls;
+            valueHeight = Kit.TextHeight(value, valueWidth);
+            under = valueHeight + 4f;
+        }
+        else if (below) under = Style.ButtonHeight + 8f;
+
+        float height = Mathf.Max(Style.Row, text + under + 18f);
+        float top = (height - text - under) / 2f;
+        Kit.Across(root, y, height);
+        Kit.TopLeft(name.rectTransform, left, top, nameWidth, nameHeight);
+        if (host != null)
+        {
+            Kit.TopLeft(host, left, top + 1f, hostWidth, Style.OneLine);
+            PlaceHost();
+        }
+        if (note != null) Kit.TopLeft(note.rectTransform, left, top + nameHeight + 2f, textWidth, noteHeight);
+        if (Row.Mark.HasValue)
+        {
+            Image mark = Kit.Box("Mark", root, Row.Mark.Value);
+            Kit.Round(mark, 6f);
+            Kit.TopLeft(mark.rectTransform, Style.Pad, (height - 12f) / 2f, 12f, 12f);
+        }
+
+        if (valueBelow)
+        {
+            value.alignment = TextAlignmentOptions.TopLeft;
+            Kit.TopLeft(value.rectTransform, left, top + text + 4f, valueWidth, valueHeight);
+        }
+        else if (hasValue) Kit.TopRight(value.rectTransform, Style.Pad + controls - (Row.Kind == RowKind.Link ? 6f : 0f), 0, valueColumn, height);
+        else if (below)
+            foreach (RectTransform button in buttons)
+                button.anchoredPosition = new Vector2(button.anchoredPosition.x, -(top + text + 8f + Style.ButtonHeight / 2f - height / 2f));
+
+        AddLine(root);
+        return height;
+    }
+
+    private RectTransform host;
+    private float nameWidth, nameHeight, hostWidth, valueColumn, valueWidth, valueHeight;
+    private bool nameTooWide, valueBelow;
+
+    // Right after the name, also when the name changes while the page is open.
+    private void PlaceHost()
+    {
+        if (host == null) return;
+        var place = new Vector2(name.rectTransform.anchoredPosition.x + Mathf.Min(Kit.TextWidth(name), nameWidth) + 8f, host.anchoredPosition.y);
+        if (host.anchoredPosition != place) host.anchoredPosition = place;
+    }
+
+    // What a Link or Text row shows as its value.
+    private string ValueText(out bool empty)
+    {
+        string text = Row.GetText() ?? "";
+        empty = Row.Kind == RowKind.Text && text.Length == 0;
+        return empty ? Row.Placeholder ?? "" : text;
+    }
+
+    // The value changed. If it no longer fits the way this row was laid out, the page is laid out again.
+    private void CheckValue()
+    {
+        bool same = Row.Kind == RowKind.Info || valueBelow == (nameTooWide || Kit.TextWidth(value) > valueColumn);
+        if (same && (Row.Kind == RowKind.Info || valueBelow)) same = Mathf.Abs(Kit.TextHeight(value, valueWidth) - valueHeight) < 1f;
+        if (!same) window.LayOutAgain();
+    }
+
+    private const float StepWidth = 40f, NumberWidth = 172f;
+
+    // Width 0: as wide as its text needs.
+    private static TextMeshProUGUI AddButton(RectTransform root, string text, float fromRight, float width, Action click, List<RectTransform> into)
+    {
+        Image button = Kit.Button("Run", root, Style.Control, click);
+        var label = Kit.Label("Verb", button.transform, text, Style.SmallSize, Style.Text, TextAlignmentOptions.Center);
+        if (width <= 0) width = Mathf.Max(72f, Kit.TextWidth(label) + 26f);
+        Kit.MiddleRight(button.rectTransform, fromRight, width, Style.ButtonHeight);
+        Kit.Fill(label.rectTransform, 4f, 0, 4f, 0);
+        into.Add(button.rectTransform);
+        return label;
+    }
+
+    private static void AddLine(RectTransform root)
+    {
+        var line = Kit.Box("Line", root, Style.Line).rectTransform;
+        line.anchorMin = Vector2.zero;
+        line.anchorMax = new Vector2(1, 0);
+        line.pivot = new Vector2(0.5f, 0);
+        line.offsetMin = new Vector2(Style.Pad, 0);
+        line.offsetMax = new Vector2(Style.Rounded ? -Style.Pad : 0, 1f);
+    }
+
+    // Name and value on top, then  -  ----|------  +  : the bar for big changes, the buttons for exact ones.
+    private float BuildSlider(RectTransform parent, float y, float width)
+    {
+        const float barHeight = 42f;
+        RectTransform root = Kit.Box("Slider", parent, Style.Over(Style.Page)).rectTransform;
+
+        valueWidth = width * 0.3f;
+        float room = width - Style.Pad * 2 - valueWidth - 8f;
+        var label = Kit.Label("Name", root, Row.Label, Style.TextSize, Style.Text, TextAlignmentOptions.TopLeft, wrap: true);
+        float labelHeight = Mathf.Max(Style.OneLine, Kit.TextHeight(label, room));
+        Kit.TopLeft(label.rectTransform, Style.Pad, 10f, room, labelHeight);
+        float barTop = labelHeight + 14f;
+        value = Kit.Label("Value", root, "", Style.SmallSize, Style.Accent, TextAlignmentOptions.Right);
+        Kit.TopRight(value.rectTransform, Style.Pad, 10f, valueWidth, Style.OneLine);
+
+        AddStep(root, "-", Style.Pad, barTop, false);
+        AddStep(root, "+", Style.Pad, barTop, true);
+
+        // The touch area is taller than the thin bar you see.
+        Image area = Kit.Box("Bar", root, new Color(0, 0, 0, 0), true);
+        float side = Style.Pad + 40f + 14f;
+        Kit.Across(area.rectTransform, barTop, barHeight, side, side);
+        Image back = Kit.Box("Back", area.transform, Style.Control);
+        Kit.Round(back, 2f);
+        MiddleStrip(back.rectTransform);
+        RectTransform fillArea = Kit.Rect("FillArea", area.transform);
+        MiddleStrip(fillArea);
+        fill = Kit.Box("Fill", fillArea, Style.Accent);
+        Kit.Round(fill, 2f);
+        fill.rectTransform.sizeDelta = Vector2.zero;
+        RectTransform handleArea = Kit.Rect("HandleArea", area.transform);
+        Kit.Fill(handleArea);
+        Image handle = Kit.Box("Handle", handleArea, Style.Knob);
+        Kit.Round(handle, 7f);
+        handle.rectTransform.sizeDelta = new Vector2(14f, -18f);
+
+        slider = area.gameObject.AddComponent<Slider>();
+        slider.transition = Selectable.Transition.None;
+        slider.fillRect = fill.rectTransform;
+        slider.handleRect = handle.rectTransform;
+        slider.minValue = Row.Min;
+        slider.maxValue = Row.Max;
+
+        float height = barTop + barHeight + 6f;
+        if (!string.IsNullOrEmpty(Row.Note))
+        {
+            var note = Kit.Label("Note", root, Row.Note, Style.NoteSize, Style.Muted, wrap: true);
+            float noteHeight = Kit.TextHeight(note, width - Style.Pad * 2);
+            Kit.TopLeft(note.rectTransform, Style.Pad, height, width - Style.Pad * 2, noteHeight);
+            height += noteHeight + 8f;
+        }
+
+        Kit.Across(root, y, height);
+        AddLine(root);
+        return height;
+    }
+
+    private static void MiddleStrip(RectTransform rt)
+    {
+        rt.anchorMin = new Vector2(0, 0.5f);
+        rt.anchorMax = new Vector2(1, 0.5f);
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = Vector2.zero;
+        rt.sizeDelta = new Vector2(0, 4f);
+    }
+
+    private void AddStep(RectTransform root, string sign, float edge, float top, bool up)
+    {
+        Image button = Kit.Button(up ? "More" : "Less", root, Style.Control, () => Nudge(up ? 1 : -1));
+        if (up) Kit.TopRight(button.rectTransform, edge, top + 2f, 40f, Style.ButtonHeight);
+        else Kit.TopLeft(button.rectTransform, edge, top + 2f, 40f, Style.ButtonHeight);
+        var label = Kit.Label("Sign", button.transform, sign, 20f, Style.Text, TextAlignmentOptions.Center);
+        Kit.Fill(label.rectTransform);
+    }
+
+    // ---- behaviour -------------------------------------------------------------------------------------------
+
+    private void Nudge(int direction)
+    {
+        Guard(() =>
+        {
+            float step = Row.Step > 0 ? Row.Step : (Row.Max - Row.Min) / 20f;
+            SetNumber(Row.GetNumber() + step * direction);
+        });
+        Refresh();
+    }
+
+    private void SetNumber(float number)
+    {
+        if (Row.Step > 0 && Row.Kind == RowKind.Slider) number = Row.Min + Mathf.Round((number - Row.Min) / Row.Step) * Row.Step;
+        Row.SetNumber(Mathf.Clamp(number, Row.Min, Row.Max));
+    }
+
+    private void TypeNumber()
+    {
+        if (failed) return;
+        Platform.AskText("", 12, Row.Label, text => Guard(() =>
+        {
+            if (float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out float number)) SetNumber(number);
+            Refresh();
+        }), Typing.Decimals);
+    }
+
+    // Every frame while the page is open: the slider follows your finger without waiting for the next refresh.
+    internal void PollSlider()
+    {
+        if (slider == null || failed || slider.value == sliderShown) return;
+        float moved = slider.value;
+        sliderShown = moved;
+        Guard(() => SetNumber(moved));
+        ShowNumber(keepHandle: true);
+    }
+
+    private void ShowNumber(bool keepHandle)
+    {
+        Guard(() =>
+        {
+            float number = Row.GetNumber();
+            ShowFitted(Row.Format != null ? Row.Format(number) : number.ToString("0.#"), valueWidth, Style.OneLine);
+            if (keepHandle) return;
+            number = Mathf.Clamp(number, Row.Min, Row.Max);
+            if (Mathf.Abs(slider.value - number) > 0.0001f) slider.SetValueWithoutNotify(number);
+            sliderShown = slider.value;
+        });
+    }
+
+    private void ShowFitted(string text, float width, float height)
+    {
+        text ??= "";
+        if (value.text == text) return;
+        value.text = text;
+        Kit.Fit(value, Style.SmallSize, width, height);
+    }
+
+    private void Tap()
+    {
+        if (failed) return;
+        switch (Row.Kind)
+        {
+            case RowKind.Switch:
+            case RowKind.Check:
+                Guard(() =>
+                {
+                    bool on = !Row.GetBool();
+                    Row.SetBool(on);
+                    if (on && Row.CloseAfter) window.Close();
+                });
+                break;
+            case RowKind.Option:
+                Press(Row.Run);
+                window.Back();
+                return;
+            case RowKind.Action:
+                if (Row.Confirm && Time.unscaledTime > sureUntil)
+                {
+                    sureUntil = Time.unscaledTime + 3f;
+                    Kit.SetText(verb, "Sure?");
+                    return;
+                }
+                sureUntil = 0;
+                Press(Row.Run);
+                if (Row.CloseAfter) window.Close();
+                break;
+            case RowKind.Link:
+                window.Push(Row.Target);
+                return;
+            case RowKind.Text:
+                Platform.AskText(Row.GetText() ?? "", Row.MaxLength, Row.Label, text => Guard(() => Row.SetText(text)), Row.Typing);
+                break;
+        }
+        window.RefreshSoon();
+    }
+
+    // The page was replaced; a keyboard that is still open may call this row once more.
+    internal void Drop() => dropped = true;
+
+    internal void Refresh()
+    {
+        if (failed || dropped) return;
+        if (slider != null) { ShowNumber(keepHandle: false); return; }
+
+        if (Row.GetBool != null)
+        {
+            Guard(() =>
+            {
+                bool on = Row.GetBool();
+                if (fill != null) { fill.enabled = on; return; }
+                if (shownOn != on) { shownOn = on; Kit.Paint(track, on ? Style.Accent : Style.Control); }
+                bool dark = on && Theme.Light(track.color) > 0.72f;      // a white knob can't be seen on a very light theme
+                if (dark != darkKnob) { darkKnob = dark; knobFace.color = dark ? Style.SolidRail : Style.Knob; }
+                var place = new Vector2(on ? 25f : 3f, -3f);
+                if (knob.anchoredPosition != place) knob.anchoredPosition = place;
+            });
+        }
+
+        if (name != null && Row.LiveLabel != null) Guard(() =>
+        {
+            string text = Row.LiveLabel() ?? "";
+            if (name.text == text) return;
+            name.text = text;
+            PlaceHost();
+            if (Mathf.Abs(Mathf.Max(20f, Kit.TextHeight(name, nameWidth)) - nameHeight) > 1f) window.LayOutAgain();
+        });
+        if (Row.Confirm && sureUntil > 0 && Time.unscaledTime > sureUntil) { sureUntil = 0; Kit.SetText(verb, Row.Verb); }
+        if (Row.Kind == RowKind.Number) Guard(() => ShowFitted(Row.Format(Row.GetNumber()), NumberWidth - StepWidth * 2 - 16f, Style.ButtonHeight));
+        if (value == null || Row.GetText == null) return;
+        Guard(() =>
+        {
+            bool empty = false;
+            string text = Row.Kind == RowKind.Info ? Row.GetText() ?? "" : ValueText(out empty);
+            if (value.text != text) { value.text = text; CheckValue(); }
+            if (Row.Kind != RowKind.Text) return;
+            if (shownEmpty == empty) return;
+            shownEmpty = empty;
+            Kit.Paint(value, empty ? Style.Muted : Style.Accent);
+        });
+    }
+
+    // A button only runs when it's tapped, so one that failed can be tried again. Most fail because they need a game.
+    private void Press(Action action)
+    {
+        try { action(); }
+        catch (Exception ex)
+        {
+            Platform.LogError($"{Row.Label}: {ex}");
+            window.Say(Platform.InLobbyOrGame ? $"{Row.Label} didn't work this time." : "Join a game first.");
+        }
+    }
+
+    // A row that fails is switched off until the page is opened again, instead of failing several times a second
+    // (every caught null reference is very slow on ARM-translating emulators).
+    private void Guard(Action action)
+    {
+        try { action(); }
+        catch (Exception ex)
+        {
+            failed = true;
+            Platform.LogError($"{Row.Label}: {ex}");
+            window.Say($"{Row.Label} isn't available right now.");
+        }
+    }
+}

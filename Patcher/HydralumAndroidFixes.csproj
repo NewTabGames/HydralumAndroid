@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- BepInEx preloader patcher with emulator fixes. Install into BepInEx/patchers. -->
+  <PropertyGroup>
+    <AssemblyName>HydralumAndroidFixes</AssemblyName>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(AndroidBepInExDir)BepInEx.Core.dll;$(AndroidBepInExDir)BepInEx.Preloader.Core.dll;$(AndroidBepInExDir)0Harmony.dll;$(AndroidBepInExDir)MonoMod.Core.dll;$(AndroidBepInExDir)MonoMod.Utils.dll" Private="false" />
+  </ItemGroup>
+  <Target Name="HydralumCopyOut" AfterTargets="Build">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(AndroidOutDir)" />
+  </Target>
+</Project>
