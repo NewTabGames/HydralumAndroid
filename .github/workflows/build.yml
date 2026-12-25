@@ -1,9 +1,8 @@
-name: Build & Release
+name: Build
 
 on:
   push:
     branches: [ "main" ]
-    tags: [ "v*" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
@@ -19,8 +18,6 @@ jobs:
     name: Build & Package
     runs-on: windows-latest
     timeout-minutes: 60
-    outputs:
-      signed: ${{ steps.key.outputs.signed }}
 
     steps:
     # The menus are compiled from the PC repo's sources, so both repos are laid out the way the build expects.
@@ -93,7 +90,6 @@ jobs:
     # With the release key in the repo's secrets this makes a real release APK. Without it (and always for pull
     # requests) a throwaway key is used: that APK installs and works, but can't update or be updated by a release.
     - name: Prepare the Signing Key
-      id: key
       shell: pwsh
       env:
         KEY: ${{ github.event_name != 'pull_request' && secrets.HYDRALUM_KEY || '' }}
@@ -102,15 +98,12 @@ jobs:
         $jks = "$env:RUNNER_TEMP/hydralum.jks"
         if ($env:KEY -and $env:PASSWORD) {
           [IO.File]::WriteAllBytes($jks, [Convert]::FromBase64String($env:KEY.Trim()))
-          $signed = 'true'
         } else {
           $env:PASSWORD = [Guid]::NewGuid().ToString('N')
           keytool -genkeypair -keystore $jks -storetype PKCS12 -alias hydralum -keyalg RSA -keysize 2048 -validity 365 -dname 'CN=Hydralum test build' -storepass:env PASSWORD
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $signed = 'false'
         }
         [IO.File]::WriteAllText("$env:RUNNER_TEMP/hydralum.properties", "file=$($jks.Replace('\', '/'))`nalias=hydralum`npassword=$env:PASSWORD`n")
-        "signed=$signed" >> $env:GITHUB_OUTPUT
 
     - name: Build the APK
       working-directory: ${{ env.ANDROID_REPO }}/App
@@ -144,25 +137,3 @@ jobs:
         name: ${{ steps.apk.outputs.name }}
         path: apk/*.apk
         if-no-files-found: error
-
-  # Only a tag whose APK has the real key becomes a release.
-  release:
-    name: Publish GitHub Release
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v') && needs.build.outputs.signed == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-
-    steps:
-    - name: Download APK
-      uses: actions/download-artifact@v6
-      with:
-        pattern: Hydralum-Android-*
-        path: files
-
-    - name: Publish GitHub Release
-      uses: softprops/action-gh-release@v3
-      with:
-        files: files/**/*.apk
-        generate_release_notes: true
