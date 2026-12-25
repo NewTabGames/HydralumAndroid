@@ -442,7 +442,7 @@ internal sealed class RowView
                 bool on = Row.GetBool();
                 if (fill != null) { fill.enabled = on; return; }
                 if (shownOn != on) { shownOn = on; Kit.Paint(track, on ? Style.Accent : Style.Control); }
-                bool dark = on && Theme.Light(track.color) > 0.72f;      // a white knob can't be seen on a very light theme
+                bool dark = on && Theme.DarkKnobs;
                 if (dark != darkKnob) { darkKnob = dark; knobFace.color = dark ? Style.SolidRail : Style.Knob; }
                 var place = new Vector2(on ? 25f : 3f, -3f);
                 if (knob.anchoredPosition != place) knob.anchoredPosition = place;

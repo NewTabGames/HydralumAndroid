@@ -141,8 +141,121 @@ public class SetupActivityTest {
             for (var other : all) assertFalse(name + ": overlap", android.graphics.Rect.intersects(at, other));
             all.add(at);
         }
+        // The trash can: on the screen, in the corner, beside everything else
+        View trash = trash();
+        var bin = at(trash);
+        var whole = at(screen.get().findViewById(android.R.id.content));
+        assertTrue(name + ": trash outside " + bin + " of " + whole, whole.contains(bin) && whole.right - bin.right <= bin.width() && whole.bottom - bin.bottom <= bin.width());
+        assertFalse(name + ": trash over the page", android.graphics.Rect.intersects(bin, at(page)));
+        for (String s : new String[]{"Start Among Us", "Get Among Us", "Allow File Access", "Free Up Space", "Try Again"}) {
+            TextView main = find(s);
+            if (main != null && main.isClickable()) assertFalse(name + ": trash over " + s, android.graphics.Rect.intersects(bin, at(main)));
+        }
         System.out.println("fits " + name + " " + v.getWidth() + "x" + v.getHeight() + ": " + all.size() + " at " + page.scale());
     }
+    private static android.graphics.Rect at(View v) {
+        int[] p = new int[2];
+        v.getLocationInWindow(p);
+        return new android.graphics.Rect(p[0], p[1], p[0] + v.getWidth(), p[1] + v.getHeight());
+    }
+    private View trash() {
+        ArrayList<View> found = new ArrayList<>();
+        screen.get().getWindow().getDecorView().findViewsWithText(found, "Uninstall Hydralum", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+        assertEquals(1, found.size());
+        return found.get(0);
+    }
+    private android.app.AlertDialog askToUninstall(String picture) throws Exception {
+        assertTrue(trash().performClick());
+        shadowOf(Looper.getMainLooper()).idle();
+        var dialog = ShadowAlertDialog.getLatestAlertDialog();
+        assertTrue(dialog.isShowing());
+        View v = dialog.getWindow().getDecorView();
+        if (picture != null) {
+            Bitmap b = Bitmap.createBitmap(v.getWidth(), v.getHeight(), Bitmap.Config.ARGB_8888);
+            v.draw(new Canvas(b));
+            try (OutputStream out = new FileOutputStream(new File(System.getProperty("shots"), picture + ".png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, out); }
+        }
+        noCut(v);
+        return dialog;
+    }
+    private Intent uninstallPrompt() throws Exception {
+        Intent sent = null;
+        for (int i = 0; i < 200 && sent == null; i++) { Thread.sleep(20); shadowOf(Looper.getMainLooper()).idle(); sent = shadowOf(app).getNextStartedActivity(); }
+        assertNotNull("no uninstall prompt", sent);
+        assertEquals(Intent.ACTION_DELETE, sent.getAction());
+        assertEquals("package:" + app.getPackageName(), sent.getDataString());
+        assertTrue("would put the files back", screen.get().isFinishing());
+        return sent;
+    }
+    private File used() throws Exception {
+        AllFiles.on = (true);
+        game("2026.12.1", "arm64");
+        open();
+        File game = bepInEx.getParentFile();
+        for (String f : new String[]{"Assets/bin/data", "BepInEx/interop/a.dll", "BepInEx/core/b.dll", "BepInEx/config/Malum/PlayerHistory.txt", "BepInEx/plugins/Reactor.dll", "PersistentData/settings.amogus", "../exit_info_1.txt"}) {
+            File file = new File(game, f);
+            file.getParentFile().mkdirs();
+            Files.writeString(file.toPath(), "x");
+        }
+        return game;
+    }
+    private static List<String> files(File folder) throws IOException {
+        if (!folder.exists()) return List.of();
+        try (var all = Files.walk(folder.toPath())) { return all.filter(Files::isRegularFile).map(p -> folder.toPath().relativize(p).toString().replace('\\', '/')).sorted().toList(); }
+    }
+
+    @Test public void uninstallKeepsSettings() throws Exception {
+        File game = used();
+        askToUninstall("12-uninstall").getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
+        uninstallPrompt();
+        assertEquals(List.of("BepInEx/config/Malum/PlayerHistory.txt", "BepInEx/plugins/Reactor.dll", "PersistentData/settings.amogus"), files(game));
+        open();         // installed again
+        has("All 4 installed", "First start", "Reactor.dll");
+    }
+    @Test public void uninstallWipesEverything() throws Exception {
+        File game = used(), root = game.getParentFile(), beside = new File(root.getParentFile(), "Download/photo.png");
+        beside.getParentFile().mkdirs();
+        Files.writeString(beside.toPath(), "x");
+        var dialog = askToUninstall(null);
+        TextView wipe = find(dialog.getWindow().getDecorView(), "Wipe everything");
+        wipe.performClick();
+        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
+        uninstallPrompt();
+        assertFalse(root.exists());
+        assertTrue(beside.exists());
+    }
+    @Test public void wipeLeavesOtherGames() throws Exception {
+        File other = new File(used().getParentFile(), "com.other.game/save");
+        other.getParentFile().mkdirs();
+        Files.writeString(other.toPath(), "x");
+        var dialog = askToUninstall(null);
+        find(dialog.getWindow().getDecorView(), "Wipe everything").performClick();
+        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
+        uninstallPrompt();
+        assertEquals(List.of("com.other.game/save"), files(other.getParentFile().getParentFile()));
+    }
+    @Test public void uninstallCanBeCancelled() throws Exception {
+        File game = used();
+        List<String> before = files(game);
+        askToUninstall(null).getButton(android.app.AlertDialog.BUTTON_NEGATIVE).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        Thread.sleep(200);
+        assertEquals(before, files(game));
+        assertNull(shadowOf(app).getNextStartedActivity());
+        assertFalse(screen.get().isFinishing());
+    }
+    @Test @Config(qualifiers = "w320dp-h480dp-hdpi") public void uninstallWithoutFileAccess() throws Exception {
+        RuntimeEnvironment.setFontScale(1.5f);
+        game("2026.12.1", "arm64");
+        open();
+        var dialog = askToUninstall("13-uninstall-no-access");
+        assertNotNull(find(dialog.getWindow().getDecorView(), "no file access"));
+        assertNull(find(dialog.getWindow().getDecorView(), "Wipe everything"));
+        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
+        uninstallPrompt();
+    }
+    @Test @Config(qualifiers = "w320dp-h480dp-hdpi") public void uninstallSmallBigText() throws Exception { RuntimeEnvironment.setFontScale(1.5f); used(); askToUninstall("14-uninstall-small"); }
+
     private static <T extends View> T first(View v, Class<T> kind) {
         if (kind.isInstance(v)) return kind.cast(v);
         if (v instanceof ViewGroup g) for (int i = 0; i < g.getChildCount(); i++) { T t = first(g.getChildAt(i), kind); if (t != null) return t; }
@@ -168,7 +281,8 @@ public class SetupActivityTest {
         AllFiles.on = (true);
         game("2026.12.1", "arm64");
         open();
-        has("On an emulator it can also crash", "Edit Files");
+        has("First start", "Edit Files");
+        assertNull(find("Takes several minutes"));
         shot("10-emulator");
     }
     @Test public void turningThePhone() throws Exception {
@@ -186,7 +300,7 @@ public class SetupActivityTest {
     private void noCut(View v) {
         if (v instanceof TextView t && t.getLayout() != null) {
             assertTrue("cut off: " + t.getText(), t.getLayout().getHeight() + t.getPaddingTop() + t.getPaddingBottom() <= t.getHeight());
-            for (int i = 0; i < t.getLineCount(); i++) assertTrue("cut off: " + t.getText(), t.getLayout().getLineWidth(i) <= t.getWidth() - t.getPaddingLeft() - t.getPaddingRight() + 1);
+            for (int i = 0; i < t.getLineCount(); i++) assertTrue("cut off: " + t.getText(), t.getLayout().getLineMax(i) <= t.getWidth() - t.getPaddingLeft() - t.getPaddingRight() + 1);
         }
         if (v instanceof ViewGroup g) for (int i = 0; i < g.getChildCount(); i++) noCut(g.getChildAt(i));
     }

@@ -20,12 +20,19 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.StatFs;
 import android.provider.Settings;
+import android.text.SpannableString;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.activity.result.ActivityResultLauncher;
@@ -102,6 +109,7 @@ public class SetupActivity extends AppCompatActivity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private FitPage page;
     private TextView button;
+    private ImageView trash;
     private Report report;
     private boolean watchingCrashes;
 
@@ -159,7 +167,6 @@ public class SetupActivity extends AppCompatActivity {
 
     private void run(Report r, boolean putBack) throws IOException {
         // The phone
-        boolean emulator = Build.SUPPORTED_ABIS.length > 0 && Build.SUPPORTED_ABIS[0].startsWith("x86");
         boolean arm64 = List.of(Build.SUPPORTED_64_BIT_ABIS).contains("arm64-v8a");
         String phone = Build.MODEL + ", Android " + Build.VERSION.RELEASE;
         if (!arm64) {
@@ -254,9 +261,7 @@ public class SetupActivity extends AppCompatActivity {
             case PLUGIN_FAILED -> r.add(Mark.WARN, "Last start", last.plugin() + " didn't load. Share the report below.");
             case STOPPED -> r.add(Mark.WARN, "Last start", "It stopped before the menu loaded. Try once more, and if it happens again share the report below.");
             case NONE -> {
-                if (r.next == Next.START) r.add(Mark.WAIT, "First start", emulator
-                        ? "Takes several minutes. On an emulator it can also crash, a real phone works best."
-                        : "Takes several minutes. Don't close the game while it's loading.");
+                if (r.next == Next.START) r.add(Mark.WAIT, "First start", "");
             }
         }
         if (last.result() == ModFiles.Start.STOPPED || last.result() == ModFiles.Start.PLUGIN_FAILED) r.trouble = true;
@@ -381,6 +386,99 @@ public class SetupActivity extends AppCompatActivity {
         finish();
     }
 
+    // ---- Uninstalling --------------------------------------------------------------------------------
+
+    private void askToUninstall() {
+        boolean canClean = canWrite();
+        LinearLayout box = column();
+        box.setPadding(dp(24), dp(12), dp(24), 0);
+        box.addView(text(canClean ? "Among Us stays on your phone."
+                : "Hydralum has no file access, so its files stay on your phone. Allow it first to remove them too.", 14, MUTED, false));
+        RadioGroup choice = new RadioGroup(this);
+        RadioButton keep = choice(choice, "Keep my settings", "They come back if you reinstall. You'll need to sign in again.");
+        choice(choice, "Wipe everything", "Settings, player history, other mods and the game's saved settings"
+                + (installed("dev.allofus.fusioncore") ? ". FusionCore uses the same files, so its mods go too." : "."));
+        choice.check(keep.getId());
+        if (canClean) box.addView(choice, wide());
+        ScrollView fits = new ScrollView(this);         // only moves when huge text doesn't fit
+        fits.setVerticalScrollBarEnabled(false);
+        fits.addView(box);
+        new AlertDialog.Builder(this).setTitle("Uninstall Hydralum?").setView(fits)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Uninstall", (dialog, which) -> {
+                    if (canClean) uninstall(choice.getCheckedRadioButtonId() == keep.getId());
+                    else askAndroidToUninstall();
+                }).show();
+    }
+
+    private RadioButton choice(RadioGroup group, String title, String note) {
+        SpannableString words = new SpannableString(title + "\n" + note);
+        words.setSpan(new ForegroundColorSpan(MUTED), title.length(), words.length(), 0);
+        words.setSpan(new RelativeSizeSpan(0.85f), title.length(), words.length(), 0);
+        RadioButton view = new RadioButton(this);
+        view.setId(View.generateViewId());
+        view.setText(words);
+        view.setTextSize(16);
+        view.setTextColor(TEXT);
+        view.setPadding(dp(8), dp(10), 0, dp(10));
+        group.addView(view, wide());
+        return view;
+    }
+
+    private boolean installed(String app) {
+        try {
+            getPackageManager().getPackageInfo(app, 0);
+            return true;
+        } catch (PackageManager.NameNotFoundException e) {
+            return false;
+        }
+    }
+
+    // Once the app is gone nothing can clean up after it, so its files go first.
+    private void uninstall(boolean keepSettings) {
+        if (worker.isShutdown()) return;
+        button.setText("Removing Files...");
+        button.setEnabled(false);
+        trash.setEnabled(false);
+        worker.execute(() -> {
+            String problem = null;
+            try {
+                List<ModFiles.Item> items;
+                try (InputStream in = getAssets().open("hydralum.zip")) {
+                    items = ModFiles.read(in);
+                }
+                File folder = Utilities.getExternalFusionCoreDirectory(GAME, null), all = folder.getParentFile();
+                ModFiles.remove(folder, items, keepSettings);
+                File[] logs = all.listFiles((dir, name) -> name.startsWith("java_crash_") || name.startsWith("exit_info_"));
+                if (logs != null) for (File log : logs) log.delete();
+                all.delete();       // only works when it's empty
+            } catch (Exception e) {
+                Log.e(TAG, "Uninstall cleanup failed", e);
+                problem = String.valueOf(e.getMessage());
+            }
+            String failed = problem;
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                trash.setEnabled(true);
+                if (failed == null) {
+                    askAndroidToUninstall();
+                    return;
+                }
+                new AlertDialog.Builder(this).setTitle("Some files are left").setMessage(failed + ".")
+                        .setNegativeButton("Cancel", (dialog, which) -> check(false))
+                        .setOnCancelListener(dialog -> check(false))
+                        .setPositiveButton("Uninstall Anyway", (dialog, which) -> askAndroidToUninstall()).show();
+            });
+        });
+    }
+
+    // Closes this screen too: coming back to it would put the files in place again while Android removes the app.
+    private void askAndroidToUninstall() {
+        Uri app = Uri.parse("package:" + getPackageName());
+        if (open(new Intent(Intent.ACTION_DELETE, app)) || open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app))) finish();
+        else check(false);
+    }
+
     // ---- The report ----------------------------------------------------------------------------------
 
     private void share() {
@@ -452,6 +550,9 @@ public class SetupActivity extends AppCompatActivity {
             @Override
             protected void onMeasure(int width, int height) {
                 int most = dp(View.MeasureSpec.getSize(height) < dp(520) ? 960 : 620);
+                // The trash can sits in the screen's corner: the big button makes room for it when it reaches that far
+                boolean apart = View.MeasureSpec.getSize(width) - getPaddingRight() - dp(54) >= Math.min(View.MeasureSpec.getSize(width), most);
+                ((LinearLayout.LayoutParams) button.getLayoutParams()).rightMargin = apart ? 0 : dp(54 + 10);
                 super.onMeasure(View.MeasureSpec.makeMeasureSpec(Math.min(View.MeasureSpec.getSize(width), most), View.MeasureSpec.EXACTLY), height);
             }
         };
@@ -486,7 +587,23 @@ public class SetupActivity extends AppCompatActivity {
         middle.setGravity(Gravity.CENTER_HORIZONTAL);
         middle.setBackgroundColor(BACK);
         middle.addView(root, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        setContentView(middle);
+
+        trash = new ImageView(this);
+        trash.setImageResource(R.drawable.ic_trash);
+        trash.setScaleType(ImageView.ScaleType.CENTER);
+        trash.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), box(CONTROL), null));
+        trash.setContentDescription("Uninstall Hydralum");
+        trash.setFocusable(true);
+        trash.setOnClickListener(v -> askToUninstall());
+        FrameLayout corner = new FrameLayout(this);
+        corner.setPadding(dp(20), dp(20), dp(20), dp(20));
+        Utilities.applyWindowInsets(corner, dp(20));
+        corner.addView(trash, new FrameLayout.LayoutParams(dp(54), dp(54), Gravity.BOTTOM | Gravity.RIGHT));
+
+        FrameLayout screen = new FrameLayout(this);
+        screen.addView(middle);
+        screen.addView(corner);
+        setContentView(screen);
     }
 
     private void show(Report r) {
@@ -515,7 +632,7 @@ public class SetupActivity extends AppCompatActivity {
             LinearLayout words = column();
             words.setPadding(dp(12), 0, 0, 0);
             words.addView(text(row.title(), 15, TEXT, true));
-            words.addView(text(row.text(), 13, MUTED, false));
+            if (!row.text().isEmpty()) words.addView(text(row.text(), 13, MUTED, false));
             card.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             page.card(card);
         }

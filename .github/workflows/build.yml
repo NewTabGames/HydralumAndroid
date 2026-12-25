@@ -55,6 +55,7 @@ jobs:
           ~/.nuget/packages
           ~/.gradle/caches
           ~/.gradle/wrapper
+          !~/.gradle/caches/**/*.lock
         key: ${{ runner.os }}-packages-${{ hashFiles('Others/AndroidVer/HydralumAndroid/**/*.csproj', 'Others/AndroidVer/HydralumAndroid/App/**/*.kts', 'Others/AndroidVer/HydralumAndroid/App/gradle/wrapper/gradle-wrapper.properties') }}
         restore-keys: |
           ${{ runner.os }}-packages-
@@ -116,7 +117,11 @@ jobs:
       shell: pwsh
       env:
         HYDRALUM_SIGNING: ${{ runner.temp }}/hydralum.properties
-      run: ./gradlew.bat :fusionApp:assembleRelease --console=plain
+      run: |
+        ./gradlew.bat :fusionApp:assembleRelease --console=plain
+        $result = $LASTEXITCODE
+        ./gradlew.bat --stop | Out-Null      # it keeps files open, and then the cache can't be saved
+        exit $result
 
     - name: Name the APK
       id: apk
@@ -128,7 +133,7 @@ jobs:
         $built = "$app/build/outputs/apk/release/fusionApp-release.apk"
         if (-not (Test-Path $built)) { exit 0 }
         $version = [regex]::Match((Get-Content -Raw "$app/build.gradle.kts"), 'versionName = "([^"]+)"').Groups[1].Value
-        $name = if ('${{ steps.key.outputs.signed }}' -eq 'true') { "Hydralum-Android-$version" } else { "Hydralum-Android-$version-test" }
+        $name = "Hydralum-Android-$version"
         New-Item -ItemType Directory -Force apk | Out-Null
         Copy-Item $built "apk/$name.apk"
         "name=$name" >> $env:GITHUB_OUTPUT

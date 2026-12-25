@@ -112,6 +112,31 @@ public final class ModFiles {
         }
     }
 
+    /**
+     * Clears the game's folder before an uninstall. keepSettings leaves the settings, the game's own saves and other
+     * people's mods; everything else in there is made again on the next first start.
+     */
+    public static void remove(File game, List<Item> items, boolean keepSettings) throws IOException {
+        List<String> stuck = new ArrayList<>();
+        if (keepSettings) {
+            File bepInEx = new File(game, "BepInEx");
+            delete(new File(game, "Assets"), stuck);
+            for (String name : new String[]{"interop", "core", "cache", "unity-libs", SET_ASIDE, "LogOutput.log", STATE}) {
+                delete(new File(bepInEx, name), stuck);
+            }
+            for (Item item : items) delete(new File(bepInEx, item.path()), stuck);
+        } else {
+            delete(game, stuck);
+        }
+        if (!stuck.isEmpty()) throw new IOException(stuck.size() + (stuck.size() == 1 ? " file" : " files") + " could not be removed, like " + stuck.get(0));
+    }
+
+    private static void delete(File file, List<String> stuck) {
+        File[] inside = Files.isSymbolicLink(file.toPath()) ? null : file.listFiles();
+        if (inside != null) for (File each : inside) delete(each, stuck);
+        if (!file.delete() && file.exists() && !file.isDirectory()) stuck.add(file.getName());
+    }
+
     static boolean isCopyName(String file, String ours) {
         String base = ours.substring(0, ours.length() - 4);
         return Pattern.matches("(?i)(copy of )?" + Pattern.quote(base) + "( ?\\(\\d+\\)| ?- ?copy.*|_\\d+|-\\d+| copy.*)?\\.dll", file);

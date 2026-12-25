@@ -26,6 +26,9 @@ internal static class Theme
 
     internal static int Count => items.Count;
 
+    // A white knob can't be seen on a very light theme. Decided once per theme, so it doesn't flicker on one that moves.
+    internal static bool DarkKnobs { get; private set; }
+
     internal static void Add(Graphic graphic)
     {
         items.Add(new Item { On = graphic });
@@ -68,6 +71,7 @@ internal static class Theme
         rainbow = Platform.Rainbow;
         Color[] picked = (read ?? "").Replace("grad:", "").Split(',').Select(s => ReadHex(s, out _, out Color c) ? Lift(c) : (Color?)null).Where(c => c.HasValue).Select(c => c.Value).ToArray();
         colors = picked.Length > 0 ? picked : new[] { Normal };
+        DarkKnobs = !rainbow && colors.Average(Light) > 0.72f;
     }
 
     internal static float Light(Color c) => 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b;
