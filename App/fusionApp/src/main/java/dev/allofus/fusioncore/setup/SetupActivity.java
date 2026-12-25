@@ -569,7 +569,7 @@ public class SetupActivity extends AppCompatActivity {
         LinearLayout names = column();
         names.setPadding(dp(14), 0, 0, 0);
         names.addView(text("Hydralum", 22, TEXT, true));
-        names.addView(text("Android Beta " + BuildConfig.VERSION_NAME, 13, MUTED, false));
+        names.addView(text("Android " + BuildConfig.VERSION_NAME, 13, MUTED, false));
         head.addView(names);
         root.addView(head);
 
