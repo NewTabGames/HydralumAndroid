@@ -3,6 +3,8 @@ package dev.allofus.fusioncore.setup;
 import android.Manifest;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
@@ -68,6 +70,7 @@ public class SetupActivity extends AppCompatActivity {
     public static final String EXTRA_ERROR = "start_error";
     private static final String TAG = "HydralumSetup";
     private static final String STARTED = "started";
+    private static final String ACCOUNT = "Account";
 
     private static final int BACK = 0xFF17191C, CARD = 0xFF101214, CONTROL = 0xFF34393F, TEXT = 0xFFECEDEE, MUTED = 0xFF9AA0A6;
     private static final int RED = 0xFFC42B34, GOOD = 0xFF4CB86B, WARN = 0xFFE3A63C, BAD = 0xFFE5534B;
@@ -93,6 +96,7 @@ public class SetupActivity extends AppCompatActivity {
         final List<Row> rows = new ArrayList<>();
         Next next = Next.START;
         boolean updateGame, filesChanged, trouble, files, otherMods;
+        String account;
 
         void add(Mark mark, String title, String text) {
             rows.add(new Row(mark, title, text));
@@ -251,6 +255,11 @@ public class SetupActivity extends AppCompatActivity {
             if (!placed.others.isEmpty()) r.add(Mark.WARN, "Other mods", String.join(", ", placed.others) + ". If something breaks, try without them.");
         }
 
+        // Signing in is optional, so it never stops the start
+        Account.Saved account = Account.read(Account.file(this));
+        r.account = account != null && account.works() ? "Change" : "Sign In";
+        r.add(account == null ? Mark.WAIT : account.works() ? Mark.GOOD : Mark.WARN, ACCOUNT, accountState(account));
+
         // The first start downloads a part of Unity
         if (!new File(getDir("fusion_runtime", MODE_PRIVATE), GAME + "/libunity.so").isFile()) {
             boolean online = online();
@@ -390,6 +399,89 @@ public class SetupActivity extends AppCompatActivity {
         finish();
     }
 
+    // ---- Signing in ----------------------------------------------------------------------------------
+
+    private static String accountState(Account.Saved account) {
+        return account == null ? "Not signed in. Needed for free chat."
+                : !account.works() ? "Your sign-in has expired. Sign in again for free chat."
+                : "Signed in. Expires in " + account.minutes() + " min.";
+    }
+
+    private void openAccount() {
+        File file = Account.file(this);
+        LinearLayout box = column();
+        box.setPadding(dp(24), dp(12), dp(24), 0);
+        TextView state = text("", 15, TEXT, true), email = text("", 13, MUTED, false), said = text("", 14, WARN, false);
+        TextView signOut = button("Sign Out", CONTROL, 14);
+        Runnable update = () -> {
+            Account.Saved account = Account.read(file);
+            state.setText(accountState(account));
+            state.setTextColor(account == null ? TEXT : account.works() ? GOOD : WARN);
+            email.setText(account == null ? "" : account.email());
+            email.setVisibility(email.length() == 0 ? View.GONE : View.VISIBLE);
+            signOut.setVisibility(account == null ? View.GONE : View.VISIBLE);
+        };
+        box.addView(state, wide());
+        box.addView(email, wide());
+        TextView steps = text("""
+                1. Tap Open Sign-In and sign in on Innersloth's site.
+                2. Copy the address of the page you end up on.
+                3. Come back and tap Paste & Save.""", 14, MUTED, false);
+        steps.setPadding(0, dp(12), 0, dp(4));
+        box.addView(steps, wide());
+
+        TextView site = button("Open Sign-In", CONTROL, 14), paste = button("Paste & Save", RED, 14);
+        site.setOnClickListener(v -> {
+            said.setText("");
+            if (!open(new Intent(Intent.ACTION_VIEW, Uri.parse(Account.SIGN_IN)))) said.setText("No browser could be opened.");
+        });
+        paste.setOnClickListener(v -> {
+            try {
+                Account.save(file, takeCopied());
+                said.setText("");
+            } catch (Account.Refused | IOException e) {
+                said.setText(e.getMessage());
+            }
+            update.run();
+            check(false);
+        });
+        signOut.setOnClickListener(v -> {
+            try {
+                Account.signOut(file);
+                said.setText("");
+            } catch (IOException e) {
+                said.setText(e.getMessage());
+            }
+            update.run();
+            check(false);
+        });
+        for (TextView view : new TextView[]{site, paste, signOut}) {
+            view.setMinHeight(dp(44));
+            LinearLayout.LayoutParams at = wide();
+            at.topMargin = dp(8);
+            box.addView(view, at);
+        }
+        said.setPadding(0, dp(10), 0, 0);
+        box.addView(said, wide());
+        update.run();
+
+        ScrollView fits = new ScrollView(this);         // only moves when it doesn't fit
+        fits.setVerticalScrollBarEnabled(false);
+        fits.addView(box);
+        new AlertDialog.Builder(this).setTitle("Innersloth Account").setView(fits).setPositiveButton("Close", null).show();
+    }
+
+    // Also clears it: whoever has that address can use the account.
+    private String takeCopied() {
+        ClipboardManager board = getSystemService(ClipboardManager.class);
+        ClipData copied = board == null ? null : board.getPrimaryClip();
+        if (copied == null || copied.getItemCount() == 0) return "";
+        String text = String.valueOf(copied.getItemAt(0).coerceToText(this));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) board.clearPrimaryClip();
+        else board.setPrimaryClip(ClipData.newPlainText("", ""));
+        return text;
+    }
+
     // ---- Uninstalling --------------------------------------------------------------------------------
 
     private void askToUninstall() {
@@ -513,7 +605,7 @@ public class SetupActivity extends AppCompatActivity {
             Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".report", file);
             Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, uri)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            send.setClipData(android.content.ClipData.newRawUri("report", uri));
+            send.setClipData(ClipData.newRawUri("report", uri));
             runOnUiThread(() -> open(Intent.createChooser(send, "Share Report")));
         } catch (Exception e) {
             Log.e(TAG, "Report failed", e);
@@ -638,6 +730,14 @@ public class SetupActivity extends AppCompatActivity {
             words.addView(text(row.title(), 15, TEXT, true));
             if (!row.text().isEmpty()) words.addView(text(row.text(), 13, MUTED, false));
             card.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            if (row.title().equals(ACCOUNT)) {
+                TextView change = button(r.account, CONTROL, 14);
+                change.setMinHeight(dp(40));
+                change.setOnClickListener(v -> openAccount());
+                LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                at.leftMargin = dp(10);
+                card.addView(change, at);
+            }
             page.card(card);
         }
 

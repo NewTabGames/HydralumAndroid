@@ -153,6 +153,7 @@ public class BootstrapActivity extends AppCompatActivity {
             Os.setenv("TMPDIR", path, true);
             Os.setenv("TMP", path, true);
             Os.setenv("TEMP", path, true);
+            Os.setenv(dev.allofus.fusioncore.setup.Account.VARIABLE, dev.allofus.fusioncore.setup.Account.file(this).getPath(), true);
 
             Log.i(TAG, "Configured app-private runtime temp directory: " + path);
 

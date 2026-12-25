@@ -13,7 +13,7 @@
 // Nothing is spoofed: the token is the player's own, from Innersloth's sign-in.
 //
 // The token is a short-lived (about 1 hour) Google ID token. It's kept only in the app's private storage
-// (FusionCore's data folder, via HOME), never on shared storage, and never logged.
+// (the app's setup screen, Account.java, saves it to the same file), never on shared storage, and never logged.
 
 using System;
 using System.IO;
@@ -42,12 +42,16 @@ internal static class AccountLogin
     private static bool loaded;
     private static bool used, pasted;      // since the game was started
 
+    // The app says where. Older versions of it don't.
     private static string StorePath =>
+        Environment.GetEnvironmentVariable("HYDRALUM_ACCOUNT") is { Length: > 0 } path ? path : OldStorePath;
+    private static string OldStorePath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "hydralum-account.txt");
 
     // Owner plugin only (one hook per game).
     internal static void Install()
     {
+        try { if (StorePath != OldStorePath) File.Delete(OldStorePath); } catch { }     // from before; long expired
         Load();
         MethodInfo getIdToken = AccessTools.Method(typeof(GooglePlayGames.PlayGamesPlatform), nameof(GooglePlayGames.PlayGamesPlatform.GetIdToken));
         AndroidBoot.Harmony.Patch(getIdToken, postfix: new HarmonyMethod(typeof(AccountLogin), nameof(GetIdTokenPostfix)));

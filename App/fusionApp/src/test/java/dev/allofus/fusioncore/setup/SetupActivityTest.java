@@ -565,4 +565,124 @@ public class SetupActivityTest {
             assertFalse(field.getName() + ": " + text, text.replace(" ", "").contains("FusionCore") || text.contains("BepInEx"));
         }
     }
+
+    // ---- Signing in ----------------------------------------------------------------------------------
+
+    // Made up, and signed by nobody
+    private static String token(long minutes, String more) {
+        var code = Base64.getUrlEncoder().withoutPadding();
+        String about = "{\"exp\":" + (System.currentTimeMillis() / 1000 + minutes * 60 + 30) + ",\"aud\":\"game\"" + more + "}";
+        return code.encodeToString("{\"alg\":\"none\"}".getBytes()) + "." + code.encodeToString(about.getBytes(java.nio.charset.StandardCharsets.UTF_8)) + ".c2ln-_";
+    }
+    private android.content.ClipboardManager board() { return app.getSystemService(android.content.ClipboardManager.class); }
+    private void copy(String s) { board().setPrimaryClip(android.content.ClipData.newPlainText("", s)); }
+    private View account(String button, String picture) throws Exception {
+        TextView there = clickable(screen.get().findViewById(android.R.id.content), button);
+        assertNotNull(button, there);
+        there.performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        var dialog = ShadowAlertDialog.getLatestAlertDialog();
+        assertTrue(dialog.isShowing());
+        View v = dialog.getWindow().getDecorView();
+        picture(v, picture);
+        noCut(v);
+        return v;
+    }
+    private static TextView clickable(View v, String text) {
+        if (v instanceof TextView t && t.isClickable() && t.getText().toString().equals(text)) return t;
+        if (v instanceof ViewGroup g) for (int i = 0; i < g.getChildCount(); i++) { TextView t = clickable(g.getChildAt(i), text); if (t != null) return t; }
+        return null;
+    }
+    private static void picture(View v, String name) throws IOException {
+        Bitmap b = Bitmap.createBitmap(v.getWidth(), v.getHeight(), Bitmap.Config.ARGB_8888);
+        v.draw(new Canvas(b));
+        try (OutputStream out = new FileOutputStream(new File(System.getProperty("shots"), name + ".png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, out); }
+    }
+    private void press(View in, String label) throws Exception {
+        TextView one = clickable(in, label);
+        assertNotNull(label, one);
+        assertEquals(View.VISIBLE, one.getVisibility());
+        one.performClick();
+        settle();
+    }
+    private void signInBeforeTheGame(String size) throws Exception {
+        AllFiles.on = (true);
+        game("2026.12.1", "arm64");
+        open();
+        has("Not signed in. Needed for free chat.", "Start Among Us");
+        shot("18-account-row" + size);
+        View window = account("Sign In", "19-account" + size);
+        assertEquals(View.GONE, clickable(window, "Sign Out").getVisibility());
+
+        press(window, "Open Sign-In");
+        assertEquals("https://accounts.innersloth.com/", shadowOf(app).getNextStartedActivity().getDataString());
+        press(window, "Paste & Save");
+        assertNotNull(find(window, "Nothing to paste"));
+
+        String good = token(52, ",\"email\":\"somebody.with.a.long.name@example.com\"");
+        copy("https://accounts.innersloth.com/account-management?store=google&token=" + good + "&mergeId=1");
+        press(window, "Paste & Save");
+        assertNotNull(find(window, "Signed in. Expires in 52 min."));
+        assertNotNull(find(window, "somebody.with.a.long.name@example.com"));
+        assertNull(find(window, "Nothing to paste"));
+        assertTrue("still on the clipboard", board().getPrimaryClip() == null || !String.valueOf(board().getPrimaryClip().getItemAt(0).getText()).contains("."));
+        assertEquals(good, Files.readString(Account.file(app).toPath()));
+        picture(window, "20-account-signed-in" + size);
+        noCut(window);
+        has("Signed in. Expires in 52 min.", "Change");
+        assertNull("the address is for the player only", find("@example.com"));
+        ShadowAlertDialog.getLatestAlertDialog().dismiss();
+        shot("21-account-row-signed-in" + size);
+
+        window = account("Change", "20-account-signed-in" + size);
+        press(window, "Sign Out");
+        assertNotNull(find(window, "Not signed in"));
+        assertFalse(Account.file(app).exists());
+        ShadowAlertDialog.getLatestAlertDialog().dismiss();
+        has("Not signed in");
+        assertEquals(0, Account.file(app).getParentFile().list().length);
+    }
+    @Test public void signInBeforeTheGame() throws Exception { signInBeforeTheGame(""); }
+    @Test @Config(qualifiers = "w891dp-h411dp-land-xhdpi") public void signInOnItsSide() throws Exception { signInBeforeTheGame("-side"); }
+    @Test @Config(qualifiers = "w320dp-h480dp-hdpi") public void signInSmallBigText() throws Exception { RuntimeEnvironment.setFontScale(1.5f); signInBeforeTheGame("-small"); }
+
+    @Test public void expiredSignInIsShown() throws Exception {
+        AllFiles.on = (true);
+        game("2026.12.1", "arm64");
+        Account.file(app).getParentFile().mkdirs();
+        Files.writeString(Account.file(app).toPath(), token(-5, ""));
+        open();
+        has("Your sign-in has expired", "Sign In", "Start Among Us");
+        Files.writeString(Account.file(app).toPath(), "broken");
+        back();
+        has("Not signed in");
+    }
+    @Test public void onlyRealSignInsAreSaved() throws Exception {
+        File file = new File(File.createTempFile("account", "").getPath() + ".txt");
+        String good = token(30, "");
+        for (String s : new String[]{good, "  " + good + "\n", "https://accounts.innersloth.com/x#id_token=" + good, "HTTPS://Accounts.Innersloth.com/?a=b&token=" + good.replace("-", "%2D")}) {
+            assertEquals(30, Account.save(file, s).minutes());
+            assertEquals(good, Files.readString(file.toPath()));
+            assertTrue(file.delete());
+        }
+        String[][] bad = {{null, "Nothing to paste"}, {"  ", "Nothing to paste"}, {"hello", "isn't a sign-in"}, {"a.b.c", "couldn't be read"}, {"a.%%%.c", "couldn't be read"},
+                {"https://innersloth.com.evil.com/?token=" + good, "isn't from innersloth.com"}, {"https://evilinnersloth.com/?token=" + good, "isn't from innersloth.com"},
+                {"https:///x", "isn't from innersloth.com"}, {"https://accounts.innersloth.com/login", "no sign-in in it"}, {token(0, ""), "already expired"}, {token(-90, ""), "already expired"}};
+        for (String[] one : bad) {
+            try { Account.save(file, one[0]); fail("took " + one[0]); }
+            catch (Account.Refused e) { assertTrue(one[0] + " -> " + e.getMessage(), e.getMessage().contains(one[1])); assertFalse(e.getMessage().contains(good)); }
+            assertFalse(file.exists());
+        }
+    }
+    @Implements(android.system.Os.class)
+    public static class Variables {
+        static final Map<String, String> all = new HashMap<>();
+        @Implementation protected static void setenv(String name, String value, boolean overwrite) { all.put(name, value); }
+    }
+    @Test @Config(shadows = {AllFiles.class, Variables.class}) public void theGameIsToldWhereTheSignInIs() throws Exception {
+        Variables.all.clear();
+        Robolectric.buildActivity(BootstrapActivity.class).setup();
+        assertEquals(Account.file(app).getPath(), Variables.all.get(Account.VARIABLE));
+        assertTrue("would be in Android's backups", Account.file(app).getPath().contains("no_backup"));
+    }
 }
