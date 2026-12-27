@@ -30,7 +30,7 @@ public final class MenuFiles {
         CHATS("Chat Logs", false, true, "config/Malum/TextLogs/*.txt"),
         HISTORY("History", false, false, "config/Malum/PlayerHistory.txt", "config/Malum/LobbyHistory.txt", "config/Hydralum/ChatTranslations.json"),
         SETTINGS("Settings", false, false, "config/*.cfg"),
-        LOG("Game Log", false, false, "LogOutput.log");
+        LOG("Game Log", false, false, "LogOutput.log", ModFiles.LAST_LOG);
 
         final String label;
         final boolean rename, remove;
@@ -79,7 +79,7 @@ public final class MenuFiles {
             Map.entry("PlayerHistory.txt", "Player history"), Map.entry("LobbyHistory.txt", "Lobby history"),
             Map.entry("ChatTranslations.json", "Chat translations"), Map.entry("MalumMenuPlus.cfg", "Malum"),
             Map.entry("com.newtabgames.hydralum.androidmenu.cfg", "Hydralum Menu"), Map.entry("BepInEx.cfg", "BepInEx"),
-            Map.entry("LogOutput.log", "Latest log"));
+            Map.entry("LogOutput.log", "Latest log"), Map.entry(ModFiles.LAST_LOG, "The one before"));
 
     /** Longer ones are only shown, and only their end. A phone gets very slow typing in them. */
     static final int MOST = 300_000;

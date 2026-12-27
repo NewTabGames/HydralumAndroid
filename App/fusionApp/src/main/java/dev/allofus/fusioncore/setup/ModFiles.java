@@ -11,6 +11,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -278,7 +279,7 @@ public final class ModFiles {
         if (keepSettings) {
             File bepInEx = new File(game, "BepInEx");
             delete(new File(game, "Assets"), stuck);
-            for (String name : new String[]{"interop", "core", "cache", "unity-libs", SET_ASIDE, "LogOutput.log", STATE, REMOVED}) {
+            for (String name : new String[]{"interop", "core", "cache", "unity-libs", SET_ASIDE, "LogOutput.log", LAST_LOG, STATE, REMOVED}) {
                 delete(new File(bepInEx, name), stuck);
             }
             for (Item item : items) delete(new File(bepInEx, item.path()), stuck);
@@ -316,6 +317,19 @@ public final class ModFiles {
     public enum Start { NONE, LOADED, PLUGIN_FAILED, STOPPED }
 
     public record LastStart(Start result, String plugin) {
+    }
+
+    static final String LAST_LOG = "LogOutput.previous.log";
+
+    /** BepInEx empties its log at every start, and whoever had a problem has often started the game again before sending it. */
+    public static void keepLastLog(File bepInEx) {
+        File log = new File(bepInEx, "LogOutput.log");
+        if (!log.isFile() || log.length() == 0) return;
+        try {
+            Files.move(log.toPath(), new File(bepInEx, LAST_LOG).toPath(), StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            android.util.Log.w("ModFiles", "The last log could not be kept", e);
+        }
     }
 
     private static final Pattern FAILED = Pattern.compile("Error loading \\[([^\\]]+)");

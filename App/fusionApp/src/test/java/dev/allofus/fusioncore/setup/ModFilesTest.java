@@ -114,6 +114,20 @@ public class ModFilesTest {
         assertEquals(new ModFiles.LastStart(ModFiles.Start.PLUGIN_FAILED, "MalumMenuPlus 3.3.0"), ModFiles.lastStart(log, 0));
     }
 
+    @Test public void theLogBeforeIsKept() throws IOException {
+        File root = f("LogOutput.log").getParentFile();
+        ModFiles.keepLastLog(root);
+        assertFalse(f("LogOutput.previous.log").exists());
+        put("LogOutput.log", "first".getBytes());
+        ModFiles.keepLastLog(root);
+        put("LogOutput.log", "second".getBytes());
+        ModFiles.keepLastLog(root);
+        ModFiles.keepLastLog(root);     // a start that failed before it wrote anything
+        assertFalse(f("LogOutput.log").exists());
+        assertEquals("second", Files.readString(f("LogOutput.previous.log").toPath()));
+        assertEquals("the same as with an old log", ModFiles.Start.STOPPED, ModFiles.lastStart(f("LogOutput.log"), 1000).result());
+    }
+
     @Test public void versions() {
         assertEquals(0, ModFiles.compareVersions("2026.12.1", "2026.12.1"));
         assertEquals(-1, ModFiles.compareVersions("2026.9.30", "2026.12.1"));

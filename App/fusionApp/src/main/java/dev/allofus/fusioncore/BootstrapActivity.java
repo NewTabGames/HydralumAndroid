@@ -190,6 +190,7 @@ public class BootstrapActivity extends AppCompatActivity {
     }
 
     private void runBootstrapFlow(String targetPackage) {
+        dev.allofus.fusioncore.setup.ModFiles.keepLastLog(new File(Utilities.getExternalFusionCoreDirectory(targetPackage, null), "BepInEx"));
         Thread signIn = dev.allofus.fusioncore.setup.MicroG.prepare(this);
         Context gameContext;
 

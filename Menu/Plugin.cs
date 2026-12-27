@@ -30,7 +30,10 @@ public class MenuPlugin : BasePlugin
         Window.OpenPc = OldMenus.Open;
         HydraShared.PickMenuType = MalumShared.PickMenuType = OldMenus.PickType;
         ScreenTools.Say = message => Window.Say(message);
-        InputGuard.Install(new Harmony("com.newtabgames.hydralum.androidmenu"));
+        var harmony = new Harmony("com.newtabgames.hydralum.androidmenu");
+        InputGuard.Install(harmony);
+        UnityErrors.Install(harmony);
+        RoundStart.Install(harmony);
         AddComponent<MenuDriver>();
 
         // Both menus carry a copy of the old floating button; this one replaces it.
@@ -95,6 +98,7 @@ public class MenuDriver : MonoBehaviour
         {
             if (removed) return;
             Smooth.FrameStart();
+            SessionLog.Tick();
             if (global::MalumMenu.MalumMenu.isPanicked) { removed = true; GameButtons.Restore(); MenuPlugin.Window.Remove(); if (Platform.HighRefresh) RefreshRate.Ask(false); ScreenTools.Restore(); return; }
             if (!started)
             {
@@ -118,6 +122,7 @@ public class MenuDriver : MonoBehaviour
                 AppDomain.CurrentDomain.SetData(HydralumAndroidBrand.UpdateShownKey, true);   // Hydra and Malum stop drawing theirs over it
                 Log($"Update required: {MenuPlugin.Window.UpdateTo}");
             }
+            RoundStart.Tick();
             TouchExtras.Tick();
             HostTools.Tick();
             LookTools.Tick();

@@ -12,6 +12,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -21,7 +22,7 @@ using HarmonyLib;
 
 namespace HydralumAndroidFixes;
 
-[PatcherPluginInfo("hydralum.android.fixes", "HydralumAndroidFixes", "1.1.2")]
+[PatcherPluginInfo("hydralum.android.fixes", "HydralumAndroidFixes", "1.1.3")]
 public class HydralumAndroidFixesPatcher : BasePatcher
 {
     internal static ManualLogSource Logger;
@@ -29,6 +30,7 @@ public class HydralumAndroidFixesPatcher : BasePatcher
     public override void Initialize()
     {
         Logger = Log;
+        PlainNumbers.Use();
         WritableHome.Ensure(Log);
         MonoModPlatform.Install(Log);
         try
@@ -46,6 +48,18 @@ public class HydralumAndroidFixesPatcher : BasePatcher
         {
             Log.LogError($"Could not install Process.Modules fix: {ex}");
         }
+    }
+}
+
+// Some phone languages write 5.6 with a different sign in the middle (Arabic, German), which the menu's fonts may not
+// have. Numbers always look the same in the menus instead. Dates keep the phone's style; the game isn't affected.
+internal static class PlainNumbers
+{
+    internal static void Use()
+    {
+        var culture = (CultureInfo)CultureInfo.CurrentCulture.Clone();
+        culture.NumberFormat = (NumberFormatInfo)CultureInfo.InvariantCulture.NumberFormat.Clone();
+        CultureInfo.CurrentCulture = CultureInfo.DefaultThreadCurrentCulture = culture;
     }
 }
 

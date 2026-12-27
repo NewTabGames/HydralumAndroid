@@ -32,6 +32,8 @@ internal sealed class LagMeter
     internal readonly List<Part> Parts = new();
     internal readonly List<Stutter> Stutters = new();       // the newest last
 
+    internal readonly Dictionary<string, int> Causes = new();       // every stutter since it was last emptied
+
     private readonly int[] frames = new int[Seconds];
     private readonly float[] lengths = new float[Seconds];
     private int second;
@@ -64,7 +66,9 @@ internal sealed class LagMeter
         if (length is > LongFrame and < Pause)
         {
             if (Stutters.Count == MostStutters) Stutters.RemoveAt(0);
-            Stutters.Add(new Stutter(time, length * 1000f, Cause(length * 1000f, loading, cleaning, compiling)));
+            string cause = Cause(length * 1000f, loading, cleaning, compiling);
+            Stutters.Add(new Stutter(time, length * 1000f, cause));
+            Causes[cause] = Causes.GetValueOrDefault(cause) + 1;
         }
         if (length < LongFrame)         // stutters have their own list; these numbers are about every other frame
         {
@@ -89,6 +93,13 @@ internal sealed class LagMeter
         if (compiling > took * 0.4) return "something was used for the first time";
         Part most = Parts.OrderByDescending(p => p.Now).FirstOrDefault();
         return most != null && Milliseconds(most.Now) > took * 0.3 ? most.Name : Unknown;
+    }
+
+    // The part that took the most of the frame that just ended. Ask before Frame().
+    internal string Heaviest()
+    {
+        Part most = Parts.OrderByDescending(p => p.Now).FirstOrDefault();
+        return most == null || Milliseconds(most.Now) < 1 ? "nothing of Hydralum's" : $"{most.Name} {Milliseconds(most.Now):0} ms";
     }
 
     internal void Clear()

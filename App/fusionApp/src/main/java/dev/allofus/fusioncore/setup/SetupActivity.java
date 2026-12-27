@@ -760,6 +760,7 @@ public class SetupActivity extends AppCompatActivity {
                 if (canWrite()) {
                     append(out, new File(Utilities.getExternalFusionCoreDirectory(GAME, null), "BepInEx/LogOutput.log"), 3 << 20);
                     append(out, newestCrash(), 1 << 20);
+                    append(out, new File(Utilities.getExternalFusionCoreDirectory(GAME, null), "BepInEx/" + ModFiles.LAST_LOG), 1 << 20);
                 }
             }
             Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".report", file);

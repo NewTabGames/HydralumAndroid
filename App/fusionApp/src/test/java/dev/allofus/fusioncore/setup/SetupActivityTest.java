@@ -356,6 +356,7 @@ public class SetupActivityTest {
         AllFiles.on = (true);
         Files.createDirectories(bepInEx.toPath());
         Files.writeString(new File(bepInEx, "LogOutput.log").toPath(), "Error loading [Hydra 2.3.0]: something eyJhbGciOiJIUzI1.eyJzdWIiOiIx.abc\n");
+        Files.writeString(new File(bepInEx, "LogOutput.previous.log").toPath(), "the round before eyJhbGciOiJIUzI1.eyJzdWIiOiIx.abc\n");
         open();
         has("Hydra 2.3.0 didn't load");
         tap("Share Report");
@@ -366,7 +367,7 @@ public class SetupActivityTest {
         Intent send = sent.getParcelableExtra(Intent.EXTRA_INTENT);
         assertEquals("content", ((android.net.Uri) send.getParcelableExtra(Intent.EXTRA_STREAM)).getScheme());
         String text = Files.readString(new File(app.getCacheDir(), "report/hydralum-report.txt").toPath());
-        assertTrue(text, text.contains("Pixel 9") && text.contains(" MB memory, ") && text.contains("Error loading [Hydra 2.3.0]") && !text.contains("eyJ"));
+        assertTrue(text, text.contains("Pixel 9") && text.contains(" MB memory, ") && text.contains("Error loading [Hydra 2.3.0]") && text.contains("the round before") && !text.contains("eyJ"));
     }
 
     @Test public void troubleIsExplained() throws Exception {

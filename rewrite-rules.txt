@@ -178,3 +178,7 @@ KeyCode keyCode = (KeyCode)Enum.Parse(typeof(KeyCode), keyCodeStr, true);	KeyCod
 if (!globalBusy && CooldownTimer.CanAct(pc)) continue;	if (_shapeshiftReady.Count + _vanishReady.Count + _ventReady.Count == 0 || (!globalBusy && CooldownTimer.CanAct(pc))) continue;
 # Name tags: about 5 times a second instead of 10, and not everyone's on the same frame.
 state.Next = now + NametagInterval;	state.Next = now + NametagInterval * (1.6f + (key.ToInt64() >> 6 & 7) * 0.1f);
+
+# Messages the protection throws away are written to the log (Hydra/Dropped.cs), since a needed one can be among them.
+parentReader.Length > MAX_MESSAGE_LENGTH)	parentReader.Length > MAX_MESSAGE_LENGTH && HydralumAndroid.Hydra.Dropped.Large(parentReader.Length))
+BlockInvalidGameDataMessages && (type == GameDataTypes.Invalid || type == (GameDataTypes)3 || type > GameDataTypes.ReadyFlag))	BlockInvalidGameDataMessages && (type == GameDataTypes.Invalid || type == (GameDataTypes)3 || type > GameDataTypes.ReadyFlag) && HydralumAndroid.Hydra.Dropped.Unknown((int)type))

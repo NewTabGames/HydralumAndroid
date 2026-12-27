@@ -17,9 +17,9 @@ internal static class Errors
 {
     internal sealed class Entry
     {
-        internal string Source, Text, First;
+        internal string Source, Text, First, Place;
         internal int Count;
-        internal DateTime Last;
+        internal DateTime Began, Last;
         internal bool Ours;
     }
 
@@ -44,12 +44,27 @@ internal static class Errors
         public LogLevel LogLevelFilter => LogLevel.Error | LogLevel.Fatal;
         public void LogEvent(object sender, LogEventArgs e)
         {
-            if ((e.Level & LogLevelFilter) != 0) Add(e.Source?.SourceName ?? "", e.Data?.ToString() ?? "");
+            if ((e.Level & LogLevelFilter) == 0) return;
+            string source = e.Source?.SourceName ?? "";
+            if (source != "Unity" || !UnityErrors.Installed) Add(source, e.Data?.ToString() ?? "");
+            Flush();
         }
         public void Dispose() { }
     }
 
-    private static void Add(string source, string text)
+    // The log is written every 2 seconds, which is too late for what came right before a crash.
+    private static long flushed;
+
+    private static void Flush()
+    {
+        long now = Environment.TickCount64;
+        if (now - flushed < 500) return;
+        flushed = now;
+        try { foreach (ILogListener one in BepInEx.Logging.Logger.Listeners) if (one is DiskLogListener disk) disk.LogWriter?.Flush(); }
+        catch { }       // it closes with the game
+    }
+
+    internal static void Add(string source, string text)
     {
         if (text.StartsWith("Unable to find method", StringComparison.Ordinal)) return;      // a hundred at every start
         text = text.Trim();
@@ -60,7 +75,7 @@ internal static class Errors
             int at = entries.FindIndex(e => e.Text == text && e.Source == source);
             Entry entry = at >= 0 ? entries[at] : new Entry
             {
-                Source = source, Text = text, First = FirstLine(text),
+                Source = source, Text = text, First = FirstLine(text), Began = DateTime.Now, Place = SessionLog.Place,
                 Ours = source != "Unity" || text.Contains("HydralumMobile") || text.Contains("HydraMenu") || text.Contains("MalumMenu"),
             };
             if (at >= 0) entries.RemoveAt(at);
@@ -150,11 +165,12 @@ internal static class Errors
         var text = new StringBuilder();
         text.Append($"Hydralum Android {HydralumAndroidBrand.Version}, Among Us {Application.version}\n");
         text.Append($"{SystemInfo.deviceModel}, {SystemInfo.operatingSystem}, {SystemInfo.systemMemorySize} MB memory\n");
+        text.Append($"Now {SessionLog.Place}\nTurned on:\n{SessionLog.Options()}\n");
         foreach (bool ours in new[] { true, false })
         {
             List<Entry> list = Of(ours);
             text.Append($"\n===== Errors from {(ours ? "Hydralum" : "the game")}: {list.Count} =====\n");
-            foreach (Entry e in list) text.Append($"[{e.Last:HH:mm:ss}] {(e.Count > 1 ? $"{e.Count}x " : "")}{e.Source}: {e.Text}\n");
+            foreach (Entry e in list) text.Append($"[{e.Began:HH:mm:ss}{(e.Count > 1 ? $" to {e.Last:HH:mm:ss}, {e.Count}x" : "")}, {e.Place}] {e.Source}: {e.Text}\n");
         }
         text.Append($"\n===== Crashes: {Crashes.Count} =====\n");
         foreach (Crash crash in Crashes) text.Append($"{crash.When}: {crash.What}\n");

@@ -109,13 +109,13 @@ internal static class Smooth
         TimeSpan cleanedFor = GC.GetTotalPauseDuration(), compiledFor = JitInfo.GetCompilationTime(true);
         int count = GC.CollectionCount(0);
         float frame = Time.unscaledDeltaTime;
-        if ((frame > Long || lastMenu.TotalMilliseconds > 50) && frame < 5f && written < 60 && Time.unscaledTime >= nextWrite && Time.frameCount > 5)
+        if ((frame > Long || lastMenu.TotalMilliseconds > 50) && frame < 5f && written < 150 && Time.unscaledTime >= nextWrite && Time.frameCount > 5)
         {
             written++;
             nextWrite = Time.unscaledTime + 1f;
-            Platform.Log.LogInfo($"Long frame: {frame * 1000:0} ms (cleaning up memory {(cleanedFor - cleaning).TotalMilliseconds:0} ms in {count - cleanings}, "
+            SessionLog.Write($"Long frame: {frame * 1000:0} ms (cleaning up memory {(cleanedFor - cleaning).TotalMilliseconds:0} ms in {count - cleanings}, "
                 + $"first use of code {(compiledFor - compiling).TotalMilliseconds:0} ms, this menu {lastMenu.TotalMilliseconds:0} ms, menu {(MenuPlugin.Window.IsOpen ? "open" : "closed")}, "
-                + $"{(ShipStatus.Instance != null ? "in a match" : LobbyBehaviour.Instance != null ? "in a lobby" : "main menu")})");
+                + $"most used: {(Lag.On ? Lag.Meter.Heaviest() : "unknown, Find Lag is off")}, {SessionLog.Place})");
         }
         Lag.Frame(frame, (cleanedFor - cleaning).TotalMilliseconds, (compiledFor - compiling).TotalMilliseconds);
         cleaning = cleanedFor;

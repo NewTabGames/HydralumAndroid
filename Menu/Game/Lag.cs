@@ -169,6 +169,10 @@ internal static class Lag
     internal static int Ping
         => AmongUsClient.Instance != null && AmongUsClient.Instance.AmConnected && AmongUsClient.Instance.NetworkMode == NetworkModes.OnlineGame ? AmongUsClient.Instance.Ping : 0;
 
+    // On one line, for the log
+    internal static string Uses => on ? Meter.Uses().Replace("\n", ", ") : "unknown, Find Lag is off";
+    internal static string Causes => Meter.Causes.Count == 0 ? "none" : string.Join(", ", Meter.Causes.OrderByDescending(c => c.Value).Select(c => $"{c.Value}x {c.Key}"));
+
     internal static string Report()
         => $"{HydralumAndroidBrand.Name} v{HydralumAndroidBrand.Version}\n{Meter.Speed(Limit, Ping)}\n\n{Verdict}\n\nPer frame:\n{(on ? Meter.Uses() : "Find Lag was off.")}\n\nStutters:\n{Meter.StutterList(Time.unscaledTime)}";
 }
