@@ -520,7 +520,7 @@ internal static class SettingsPages
         Credit(p, "Hydralum Android", "The Android version", "https://github.com/NewTabGames/HydralumAndroid", "https://discord.gg/GBg7hp7qAX");
         Credit(p, "MalumMenu", "by scp222thj & astra1dev", "https://github.com/scp222thj/MalumMenu", "https://discord.gg/MMg8W7T3Cy");
         Credit(p, "Hydra", "by MrDiamond64", "https://github.com/MrDiamond64/Hydra", "https://discord.gg/Yd4WVvxsm6");
-        p.Info("Thanks to Seeker for helping me test the menu!");
+        p.Info("Thanks to Seeker for helping me test the menu!").InSearch = true;     // Pill Menu only has search
         p.Info("MalumMenu and Hydra are both licensed under GPL-3.0.\nThese menus were combined using AI. If you don't like it, don't use it.");
     }
 }

@@ -190,6 +190,7 @@ public class BootstrapActivity extends AppCompatActivity {
     }
 
     private void runBootstrapFlow(String targetPackage) {
+        Thread signIn = dev.allofus.fusioncore.setup.MicroG.prepare(this);
         Context gameContext;
 
         try {
@@ -280,6 +281,8 @@ public class BootstrapActivity extends AppCompatActivity {
         try {
             setPhaseStatus(getString(R.string.bootstrap_status_launching));
             initializeFusion(config);
+            signIn.join(12_000);
+            dev.allofus.fusioncore.setup.MicroG.keepSignedIn(this);
 
             runOnMainThread(() -> {
                 try {

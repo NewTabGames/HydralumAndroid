@@ -1,6 +1,7 @@
 // Your own word on one of the game's labels. Everything else about the label stays the game's, which also shrinks a long
 // word to fit.
 
+using System;
 using TMPro;
 
 namespace HydralumMobile;
@@ -10,25 +11,26 @@ internal sealed class LabelWord
     private TMP_Text label;
     private string games, mine;     // null while the game's own word is there
 
-    // An empty word puts the game's back.
-    internal void Update(TMP_Text now, string word)
+    // `wordFor` gets the game's word. When it gives an empty one, the game's comes back.
+    internal void Update(TMP_Text now, Func<string, string> wordFor)
     {
-        if (now != label)       // every game makes a new button
+        if (now != label)       // every game makes new buttons
         {
             label = now;
             games = mine = null;
         }
-        if (now == null || (word.Length == 0 && mine == null)) return;
-        string there = now.text;
-        if (there != mine) games = there;       // the game wrote its own again, maybe in another language
+        if (now == null) return;
+        string there = now.text ?? "";
+        if (there != mine) games = there;       // the game wrote its own again, maybe another one
+        string word = wordFor(games);
         if (word.Length == 0)
         {
-            if (there == mine) now.text = games;
+            if (mine != null && there == mine) now.text = games;
             games = mine = null;
         }
-        else if (there != word || mine != word)
+        else
         {
-            now.text = word;
+            if (there != word) now.text = word;
             mine = word;
         }
     }

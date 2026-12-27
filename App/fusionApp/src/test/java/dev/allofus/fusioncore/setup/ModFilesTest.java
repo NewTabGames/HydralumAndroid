@@ -234,4 +234,76 @@ public class ModFilesTest {
         assertEquals(had, all(old));
         assertFalse(now.exists());
     }
+
+    // ---- Other people's mods
+
+    /** The least a .NET .dll has to have. */
+    static byte[] mod(int seed, boolean net) {
+        byte[] f = new byte[600];
+        f[0] = 'M'; f[1] = 'Z'; f[0x3C] = (byte) 128;
+        f[128] = 'P'; f[129] = 'E';
+        f[152] = 0x0B; f[153] = 2;
+        if (net) f[152 + 112 + 14 * 8] = 8;
+        f[599] = (byte) seed;
+        return f;
+    }
+    private static byte[] zipped(Object... files) throws IOException {
+        var out = new java.io.ByteArrayOutputStream();
+        try (var zip = new java.util.zip.ZipOutputStream(out)) {
+            for (int i = 0; i < files.length; i += 2) { zip.putNextEntry(new java.util.zip.ZipEntry((String) files[i])); zip.write((byte[]) files[i + 1]); }
+        }
+        return out.toByteArray();
+    }
+    private static List<String> add(File to, String name, byte[] file) throws IOException {
+        return ModFiles.addMod(to, List.of(dll("plugins/HydraMenu.dll", 1)), name, new java.io.ByteArrayInputStream(file));
+    }
+    @Test public void modsAreAddedAndUpdated() throws Exception {
+        File to = Files.createTempDirectory("mods").toFile(), plugins = new File(to, "plugins");
+        assertEquals(List.of("AuraMenu.dll"), add(to, "AuraMenu.dll", mod(1, true)));
+        assertEquals("downloaded again", List.of("AuraMenu.dll"), add(to, "AuraMenu (1).dll", mod(2, true)));
+        assertArrayEquals(mod(2, true), Files.readAllBytes(new File(plugins, "AuraMenu.dll").toPath()));
+        Files.createDirectories(new File(plugins, "Sub").toPath());
+        Files.write(new File(plugins, "Sub/Reactor.dll").toPath(), mod(3, true));
+        assertEquals(List.of("Reactor.dll"), add(to, "reactor.dll", mod(4, true)));
+        assertArrayEquals("updated where it was", mod(4, true), Files.readAllBytes(new File(plugins, "Sub/Reactor.dll").toPath()));
+        assertEquals(List.of("evil.dll"), add(to, "../../evil.dll", mod(5, true)));
+        assertEquals(List.of("Mod.dll"), add(to, "...dll", mod(5, true)));
+        assertEquals(java.util.Set.of("AuraMenu.dll", "Sub", "evil.dll", "Mod.dll"), java.util.Set.of(plugins.list()));
+        assertEquals(1, to.list().length);
+    }
+    @Test public void onlyTheModIsTakenFromAZip() throws Exception {
+        File to = Files.createTempDirectory("mods").toFile();
+        assertEquals(List.of("Mod A.dll"), add(to, "x.zip", zipped("BepInEx/core/BepInEx.Core.dll", mod(1, true), "winhttp.dll", mod(2, false), "dotnet/System.dll", mod(3, true), "BepInEx/plugins/Mod A.dll", mod(4, true), "readme.txt", "hi".getBytes())));
+        assertEquals(List.of("B.dll"), add(to, "x.zip", zipped("folder/B.dll", mod(4, true), "folder/native.dll", mod(4, false))));
+        assertEquals(2, new File(to, "plugins").list().length);
+    }
+    @Test public void otherFilesAreNotAdded() throws Exception {
+        File to = Files.createTempDirectory("mods").toFile();
+        for (byte[] bad : new byte[][]{{}, {'M', 'Z'}, "hello, this is only text".repeat(20).getBytes(), mod(1, false), java.util.Arrays.copyOf(mod(1, true), 200), zipped("a.txt", "hi".getBytes())})
+            assertTrue(assertThrows(IOException.class, () -> add(to, "x.dll", bad)).getMessage().contains("isn't a mod"));
+        for (String ours : new String[]{"HydraMenu.dll", "hydramenu (2).dll"})
+            assertTrue(assertThrows(IOException.class, () -> add(to, ours, mod(1, true))).getMessage().contains("already comes with"));
+        InputStream endless = new InputStream() { @Override public int read() { return 1; } @Override public int read(byte[] b, int at, int n) { return n; } };
+        assertThrows(IOException.class, () -> ModFiles.addMod(to, List.of(), "x.dll", endless));
+        assertFalse(new File(to, "plugins").exists());
+    }
+    @Test public void deletedOnesStayAway() throws Exception {
+        File to = Files.createTempDirectory("mods").toFile(), a = new File(to, "plugins/A.dll"), b = new File(to, "patchers/B.dll"), other = new File(to, "plugins/Other.dll");
+        List<ModFiles.Item> ours = List.of(dll("plugins/A.dll", 1), dll("patchers/B.dll", 2)), newer = List.of(dll("plugins/A.dll", 3), dll("patchers/B.dll", 4));
+        ModFiles.place(to, ours, false);
+        Files.write(other.toPath(), mod(1, true));
+        ModFiles.removeMod(to, ours, other);
+        assertFalse(other.exists());
+        assertEquals(List.of(), ModFiles.place(to, ours, false).removed);
+        ModFiles.removeMod(to, ours, a);
+        ModFiles.removeMod(to, ours, b);
+        assertEquals(List.of("A.dll", "B.dll"), ModFiles.place(to, ours, false).removed);
+        assertEquals("an update doesn't bring them back", List.of("A.dll", "B.dll"), ModFiles.place(to, newer, false).removed);
+        assertFalse(a.exists() || b.exists());
+        Files.write(b.toPath(), newer.get(1).bytes());      // put back by hand
+        assertEquals(List.of("A.dll"), ModFiles.place(to, newer, false).removed);
+        assertEquals(List.of("A.dll"), ModFiles.place(to, newer, true).written);
+        assertEquals(List.of(), ModFiles.place(to, newer, false).removed);
+        assertTrue(a.isFile());
+    }
 }

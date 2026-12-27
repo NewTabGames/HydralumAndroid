@@ -20,3 +20,4 @@ Malum  showProtectMenu	its window belonged to the old menu; Host > Protect
 Malum  showTasksMenu	its window belonged to the old menu; Self > Tasks
 Malum  showHostSettings	its window belonged to the old menu; Host > Lobby Settings
 Malum  showWindowScales	sizes of those old windows
+Malum  streamerMode	Windows only: it hides the menus with a Windows overlay

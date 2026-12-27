@@ -39,6 +39,7 @@ internal sealed class Row
     internal Action Run;                // Action, Option
     internal string OtherVerb;          // Action: a second button, left of the first
     internal Action OtherRun;
+    internal bool InSearch;             // Info: search finds it too (it skips the other text lines)
     internal bool Confirm;              // Action: asks for a second tap first (the last button)
     internal Page Target;               // Link
 

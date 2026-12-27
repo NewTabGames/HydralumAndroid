@@ -13,12 +13,13 @@ internal static class FontLoader
     private const string Usual = "etaoin shrdlu cmETAOI NSHR 0123";
 
     // Throws, with words for the player, when it can't be used.
-    internal static TMP_FontAsset Load(string file, TMP_FontAsset game)
+    // `around` is the room for an outline. `wider` is how much wider than the game's font it may get.
+    internal static TMP_FontAsset Load(string file, TMP_FontAsset game, int around = 6, float wider = 1.12f)
     {
         Platform.ReadyForFonts(game);
         var source = new Font(System.IO.Path.GetFullPath(file));     // only a name would mean one of the phone's own fonts
         source.hideFlags |= HideFlags.DontUnloadUnusedAsset;
-        TMP_FontAsset font = TMP_FontAsset.CreateFontAsset(source, 64, 6, GlyphRenderMode.SDFAA, 1024, 1024, AtlasPopulationMode.Dynamic, true);
+        TMP_FontAsset font = TMP_FontAsset.CreateFontAsset(source, 64, around, GlyphRenderMode.SDFAA, 1024, 1024, AtlasPopulationMode.Dynamic, true);
         if (font == null) throw new InvalidOperationException("That font file can't be read.");
         font.name = "Hydralum " + System.IO.Path.GetFileNameWithoutExtension(file);
         font.hideFlags |= HideFlags.DontUnloadUnusedAsset;
@@ -31,7 +32,7 @@ internal static class FontLoader
         foreach (char c in "AZaz09")
             if (!font.HasCharacter(c)) throw new InvalidOperationException("That font doesn't have normal letters and numbers.");
 
-        Platform.SetFace(font, Sized(font, game));
+        Platform.SetFace(font, Sized(font, game, 1f, wider));
         Platform.AddFallback(font, game);       // what it doesn't have (arrows, other languages) comes from the game's font
         return font;
     }
@@ -60,13 +61,13 @@ internal static class FontLoader
         return font;
     }
 
-    private static UnityEngine.TextCore.FaceInfo Sized(TMP_FontAsset font, TMP_FontAsset game, float taller = 1f)
+    private static UnityEngine.TextCore.FaceInfo Sized(TMP_FontAsset font, TMP_FontAsset game, float taller = 1f, float wider = 1.12f)
     {
         UnityEngine.TextCore.FaceInfo face = font.faceInfo, usual = game.faceInfo;
         float now = 1f / face.pointSize, wanted = usual.scale / usual.pointSize;
         float tall = Height(game) * wanted / (Height(font) * now), wide = Width(game) * wanted / (Width(font) * now);
-        // As tall as the game's, but not much wider, or everything would have to wrap
-        float scale = Mathf.Min(tall * taller, wide * 1.12f);
+        // As tall as the game's, but not much wider, or everything in the menu would have to wrap
+        float scale = Mathf.Min(tall * taller, wide * wider);
         if (!(scale > 0.05f && scale < 20f)) scale = 1f;
 
         float same = wanted / (scale * now);        // the lines sit where the game's do

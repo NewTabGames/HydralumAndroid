@@ -68,10 +68,8 @@ public class NativeLibraryManager {
             Field pathListField = BaseDexClassLoader.class.getDeclaredField("pathList");
             pathListField.setAccessible(true);
             Object pathList = pathListField.get(BootstrapActivity.class.getClassLoader());
-            Method addNativePath = pathList.getClass().getDeclaredMethod("addNativePath", Collection.class);
-            addNativePath.setAccessible(true);
-            prependNativePath(pathList, addNativePath, config.gameLibraryDirectory);
-            prependNativePath(pathList, addNativePath, overrides.getAbsolutePath());
+            prependNativePath(pathList, config.gameLibraryDirectory);
+            prependNativePath(pathList, overrides.getAbsolutePath());
         } catch (Exception e) {
             throw new IllegalStateException("Cannot configure libraries", e);
         }
@@ -90,10 +88,25 @@ public class NativeLibraryManager {
         Os.symlink(source + "/lib" + name + ".so", link.getAbsolutePath());
     }
 
-    private static void prependNativePath(Object pathList, Method addNativePath, String path)
-            throws ReflectiveOperationException {
+    static void prependNativePath(Object pathList, String path) throws ReflectiveOperationException {
         Field elementsField = pathList.getClass().getDeclaredField("nativeLibraryPathElements");
         elementsField.setAccessible(true);
+        Method addNativePath;
+        try {
+            addNativePath = pathList.getClass().getDeclaredMethod("addNativePath", Collection.class);
+        } catch (NoSuchMethodException e) {
+            // Hydralum: Android 8 doesn't have it yet, so the longer list is made here
+            Method makeElements = pathList.getClass().getDeclaredMethod("makePathElements", List.class);
+            makeElements.setAccessible(true);
+            Object first = makeElements.invoke(null, List.of(new File(path))), old = elementsField.get(pathList);
+            int more = Array.getLength(first), had = Array.getLength(old);
+            Object all = Array.newInstance(old.getClass().getComponentType(), more + had);
+            System.arraycopy(first, 0, all, 0, more);
+            System.arraycopy(old, 0, all, more, had);
+            elementsField.set(pathList, all);
+            return;
+        }
+        addNativePath.setAccessible(true);
         int previousCount = Array.getLength(elementsField.get(pathList));
         addNativePath.invoke(pathList, List.of(path));
         Object elements = elementsField.get(pathList);

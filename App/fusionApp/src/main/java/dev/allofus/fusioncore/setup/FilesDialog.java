@@ -26,6 +26,7 @@ import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -34,6 +35,7 @@ import java.io.File;
 import java.io.IOException;
 import java.util.List;
 
+import dev.allofus.fusioncore.R;
 import dev.allofus.fusioncore.tools.Utilities;
 
 /**
@@ -42,11 +44,13 @@ import dev.allofus.fusioncore.tools.Utilities;
  */
 public final class FilesDialog extends Dialog {
     private static final String TAG = "HydralumFiles";
-    private static final int BACK = 0xFF17191C, CARD = 0xFF101214, CONTROL = 0xFF34393F, TEXT = 0xFFECEDEE, MUTED = 0xFF9AA0A6, RED = 0xFFC42B34;
+    private static final int BACK = 0xFF17191C, CARD = 0xFF101214, CONTROL = 0xFF34393F, TEXT = 0xFFECEDEE, MUTED = 0xFF9AA0A6, RED = 0xFFC42B34, WARN = 0xFFE3A63C;
     private static FilesDialog open;
 
     private final Activity activity;
     private final File bepInEx;
+    private final SetupActivity setup;  // null over the game, where mods can't be changed
+    private boolean mods;               // that tab is open, instead of a group
     private LinearLayout root;
     private MenuFiles.Group group = MenuFiles.Group.SHAPES;
     private File file;                  // the one that's open
@@ -57,7 +61,7 @@ public final class FilesDialog extends Dialog {
     /** The menu calls this by name. `path` is a file or folder inside BepInEx, or empty for the first tab with something in it. */
     public static void open(Activity activity, String path) {
         activity.runOnUiThread(() -> {
-            if (open != null && open.isShowing()) return;
+            if (open != null && open.isShowing() && open.activity == activity) return;     // not one Android closed the screen of
             try {
                 open = new FilesDialog(activity, path == null ? "" : path);
                 open.show();
@@ -68,9 +72,16 @@ public final class FilesDialog extends Dialog {
         });
     }
 
+    /** Shows the mods again after a change, when they're open. */
+    static void showMods() {
+        if (open != null && open.isShowing() && open.mods && open.file == null) open.list();
+    }
+
     private FilesDialog(Activity activity, String path) {
         super(activity, android.R.style.Theme_Material_NoActionBar);
         this.activity = activity;
+        setup = activity instanceof SetupActivity one ? one : null;
+        mods = setup != null && path.isEmpty();
         bepInEx = new File(Utilities.getExternalFusionCoreDirectory(SetupActivity.GAME, null), "BepInEx");
         for (MenuFiles.Group one : MenuFiles.groups()) {
             if (!one.files(bepInEx).isEmpty()) {
@@ -158,8 +169,13 @@ public final class FilesDialog extends Dialog {
 
         Flow tabs = new Flow(getContext(), dp(6));
         tabs.setPadding(0, dp(10), 0, dp(4));
+        if (setup != null) tabs.addView(button("Mods", mods ? RED : CONTROL, () -> {
+            mods = true;
+            list();
+        }));
         for (MenuFiles.Group one : MenuFiles.groups()) {
-            tabs.addView(button(one.label, one == group ? RED : CONTROL, () -> {
+            tabs.addView(button(one.label, one == group && !mods ? RED : CONTROL, () -> {
+                mods = false;
                 group = one;
                 list();
             }));
@@ -168,8 +184,9 @@ public final class FilesDialog extends Dialog {
 
         LinearLayout rows = new LinearLayout(getContext());
         rows.setOrientation(LinearLayout.VERTICAL);
-        List<File> files = group.files(bepInEx);
-        if (files.isEmpty()) {
+        if (mods) addMods(rows);
+        List<File> files = mods ? List.of() : group.files(bepInEx);
+        if (files.isEmpty() && !mods) {
             TextView none = text("Nothing here yet.", 14, MUTED, false);
             none.setPadding(dp(4), dp(14), dp(4), dp(14));
             rows.addView(none);
@@ -183,13 +200,56 @@ public final class FilesDialog extends Dialog {
             card.addView(text(one.getName() + ", " + Formatter.formatShortFileSize(getContext(), one.length()) + ", "
                     + DateUtils.getRelativeTimeSpanString(one.lastModified(), System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS), 12, MUTED, false));
             card.setOnClickListener(v -> edit(one));
-            LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            gap.topMargin = dp(8);
-            rows.addView(card, gap);
+            rows.addView(card, gap());
         }
         GrabScrollView scroll = new GrabScrollView(getContext());
         scroll.addView(rows);
         root.addView(scroll, rest());
+    }
+
+    // ---- Mods ----------------------------------------------------------------------------------------
+
+    private void addMods(LinearLayout rows) {
+        rows.addView(button("+ Add Mod", CONTROL, setup::pickMod), gap());
+        TextView note = text("Only add mods you trust. They can use your account.", 13, MUTED, false);
+        note.setPadding(dp(4), dp(8), dp(4), 0);
+        rows.addView(note);
+        if (!setup.modsSaid().isEmpty()) {
+            TextView said = text(setup.modsSaid(), 14, WARN, false);
+            said.setPadding(dp(4), dp(8), dp(4), 0);
+            rows.addView(said);
+        }
+        for (File one : setup.mods(false)) rows.addView(mod(one, false), gap());
+        for (File one : setup.mods(true)) rows.addView(mod(one, true), gap());
+    }
+
+    private View mod(File one, boolean ours) {
+        LinearLayout card = new LinearLayout(getContext());
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(14), dp(10), dp(24), dp(10));      // clear of the scroll bar
+        card.setBackground(shape(CARD));
+        LinearLayout words = new LinearLayout(getContext());
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.addView(text(one.getName(), 15, TEXT, true));
+        words.addView(text(Formatter.formatShortFileSize(getContext(), one.length()) + (ours ? ", part of Hydralum" : ""), 12, MUTED, false));
+        card.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        ImageView trash = new ImageView(getContext());
+        trash.setImageResource(R.drawable.ic_trash);
+        trash.setScaleType(ImageView.ScaleType.CENTER);
+        trash.setBackground(pressable(CONTROL));
+        trash.setContentDescription("Delete " + one.getName());
+        trash.setFocusable(true);
+        trash.setOnClickListener(v -> ask().setMessage("Delete " + one.getName() + "?" + (ours
+                        ? " The menu may not work without it. To get it back, tap Restore Hydralum Files on the first screen." : ""))
+                .setNegativeButton("Cancel", null).setPositiveButton("Delete", (d, w) -> setup.removeMod(one)).show());
+        card.addView(trash, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        return card;
+    }
+
+    private LinearLayout.LayoutParams gap() {
+        LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        gap.topMargin = dp(8);
+        return gap;
     }
 
     // ---- One file ------------------------------------------------------------------------------------
@@ -339,7 +399,17 @@ public final class FilesDialog extends Dialog {
     // ---- Views ---------------------------------------------------------------------------------------
 
     private AlertDialog.Builder ask() {
-        return new AlertDialog.Builder(getContext(), android.R.style.Theme_Material_Dialog_Alert);
+        return new AlertDialog.Builder(getContext(), android.R.style.Theme_Material_Dialog_Alert) {
+            @Override
+            public AlertDialog show() {
+                AlertDialog dialog = super.show();
+                // The app's own color for these is too dark to read here
+                for (int which : new int[]{BUTTON_POSITIVE, BUTTON_NEGATIVE, BUTTON_NEUTRAL}) {
+                    if (dialog.getButton(which) != null) dialog.getButton(which).setTextColor(TEXT);
+                }
+                return dialog;
+            }
+        };
     }
 
     private void say(String message) {

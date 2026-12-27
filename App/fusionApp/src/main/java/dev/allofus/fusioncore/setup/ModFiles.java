@@ -1,6 +1,7 @@
 package dev.allofus.fusioncore.setup;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -22,7 +23,9 @@ import java.util.zip.ZipInputStream;
 /** Puts Hydralum's files in BepInEx and checks them. Uses no Android classes, so it can be tested on a PC. */
 public final class ModFiles {
     private static final String STATE = "hydralum-files.txt";      // which build's files were placed last
+    private static final String REMOVED = "hydralum-removed.txt";  // ours that the player deleted
     private static final String SET_ASIDE = "old-files";
+    private static final int MOST = 60 << 20;
     private static final String[] SETTINGS = {"Hydra", "Malum", "Hydralum", "com.mrd.hydramenu.cfg", "MalumMenuPlus.cfg",
             "com.newtabgames.hydralum.androidmenu.cfg"};       // in BepInEx/config
 
@@ -34,8 +37,10 @@ public final class ModFiles {
         public int total;
         public final List<String> written = new ArrayList<>();     // new, updated or repaired
         public final List<String> changed = new ArrayList<>();     // replaced by hand since; left alone
+        public final List<String> removed = new ArrayList<>();     // deleted by the player; not put back
         public final List<String> setAside = new ArrayList<>();    // extra copies of our files
         public final List<String> others = new ArrayList<>();      // other people's mods
+        public final List<File> otherFiles = new ArrayList<>();
     }
 
     private ModFiles() {
@@ -58,7 +63,7 @@ public final class ModFiles {
 
     /**
      * Writes what is missing, broken or from an older version of the app. A working file that was swapped by hand
-     * stays, unless force is on.
+     * stays, and one that was deleted in the app stays away, unless force is on.
      */
     public static Placed place(File bepInEx, List<Item> items, boolean force) throws IOException {
         Placed result = new Placed();
@@ -67,8 +72,14 @@ public final class ModFiles {
         String id = id(items);
         boolean replace = force || !id.equals(text(state));
 
+        List<String> removed = force ? List.of() : removed(bepInEx);
+        if (force) new File(bepInEx, REMOVED).delete();
         for (Item item : items) {
             File target = new File(bepInEx, item.path());
+            if (removed.contains(item.path()) && !target.exists()) {
+                result.removed.add(item.name());
+                continue;
+            }
             if (same(target, item.bytes())) continue;
             if (!replace && isDll(target)) {
                 result.changed.add(item.name());
@@ -83,6 +94,22 @@ public final class ModFiles {
         }
         if (replace) write(state, id.getBytes(StandardCharsets.UTF_8));
         return result;
+    }
+
+    private static List<String> removed(File bepInEx) throws IOException {
+        String text = text(new File(bepInEx, REMOVED));
+        return text == null ? List.of() : List.of(text.split("\n"));
+    }
+
+    /** Deletes a mod. One of Hydralum's own stays away until the player puts them back. */
+    public static void removeMod(File bepInEx, List<Item> ours, File mod) throws IOException {
+        for (Item item : ours) {
+            if (!mod.equals(new File(bepInEx, item.path()))) continue;
+            List<String> removed = new ArrayList<>(removed(bepInEx));
+            if (!removed.contains(item.path())) removed.add(item.path());
+            write(new File(bepInEx, REMOVED), String.join("\n", removed).getBytes(StandardCharsets.UTF_8));
+        }
+        if (!mod.delete() && mod.exists()) throw new IOException(mod.getName() + " couldn't be deleted.");
     }
 
     // "HydraMenu (1).dll" or a copy in the wrong folder would load twice.
@@ -103,6 +130,7 @@ public final class ModFiles {
             if (placed) continue;
             if (!copy) {
                 result.others.add(file.getName());
+                result.otherFiles.add(file);
                 continue;
             }
             File aside = new File(bepInEx, SET_ASIDE);
@@ -112,6 +140,74 @@ public final class ModFiles {
             if (!file.renameTo(to)) throw new IOException("Could not move " + file.getName());
             result.setAside.add(file.getName());
         }
+    }
+
+    // ---- Other people's mods -------------------------------------------------------------------------
+
+    /** Copies a mod to the plugins folder: a .dll, or the ones in a .zip. The names of what was added. */
+    public static List<String> addMod(File bepInEx, List<Item> ours, String name, InputStream in) throws IOException {
+        byte[] all = read(in, "That file is too big for a mod.");
+        List<Item> found = new ArrayList<>();
+        if (all.length > 3 && all[0] == 'P' && all[1] == 'K') {
+            List<Item> loose = new ArrayList<>();
+            long size = 0;
+            try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(all))) {
+                for (ZipEntry entry; (entry = zip.getNextEntry()) != null; ) {
+                    String path = entry.getName().replace('\\', '/').toLowerCase(Locale.ROOT);
+                    // Some mods come with all of BepInEx, and only what's in plugins is the mod
+                    if (entry.isDirectory() || !path.endsWith(".dll") || path.matches("(.*/)?(core|dotnet|patchers|interop|unity-libs)/.*")) continue;
+                    Item item = new Item(entry.getName().replace('\\', '/'), read(zip, "That file is too big for a mod."));
+                    if ((size += item.bytes().length) > MOST) throw new IOException("That file is too big for a mod.");
+                    (path.matches("(.*/)?plugins/.*") ? found : loose).add(item);
+                }
+            }
+            if (found.isEmpty()) found = loose;
+        } else {
+            found.add(new Item(name.replace('\\', '/'), all));
+        }
+        found.removeIf(item -> !isMod(item.bytes()));
+        if (found.isEmpty()) throw new IOException("That isn't a mod. Pick a .dll file, or a .zip with one in it.");
+
+        Placed now = new Placed();
+        look(bepInEx, new File(bepInEx, "plugins"), ours, now, 0);
+        List<String> added = new ArrayList<>();
+        for (Item item : found) {
+            // Downloading it twice makes "Name (1).dll", and both would load
+            String clean = item.name().replaceFirst("(?i)\\.dll$", "").replaceFirst(" ?\\(\\d+\\)$", "").replaceAll("[^\\p{L}\\p{N} ._+-]", "_").trim();
+            String file = (clean.replace(".", "").isEmpty() ? "Mod" : clean) + ".dll";
+            boolean mine = false;
+            for (Item one : ours) mine |= isCopyName(file, one.name());
+            if (mine) continue;
+            File to = new File(bepInEx, "plugins/" + file);
+            for (File other : now.otherFiles) if (other.getName().equalsIgnoreCase(file)) to = other;
+            write(to, item.bytes());
+            added.add(to.getName());
+        }
+        if (added.isEmpty()) throw new IOException("Hydralum already comes with that one.");
+        return added;
+    }
+
+    // A .dll made with .NET: others can't be loaded
+    static boolean isMod(byte[] file) {
+        int pe = number(file, 0x3C);
+        if (file.length < 2 || file[0] != 'M' || file[1] != 'Z' || number(file, pe) != 0x4550) return false;
+        int kind = number(file, pe + 24) & 0xFFFF, folders = pe + 24 + (kind == 0x20B ? 112 : 96);
+        return (kind == 0x10B || kind == 0x20B) && number(file, folders + 14 * 8) > 0;
+    }
+
+    private static int number(byte[] file, int at) {
+        if (at < 0 || at + 4 > file.length) return -1;
+        return file[at] & 255 | (file[at + 1] & 255) << 8 | (file[at + 2] & 255) << 16 | (file[at + 3] & 255) << 24;
+    }
+
+    private static byte[] read(InputStream in, String tooBig) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] part = new byte[16384];
+        for (int n; (n = in.read(part)) > 0; ) {
+            if (out.size() + n > MOST) throw new IOException(tooBig);
+            out.write(part, 0, n);
+        }
+        return out.toByteArray();
     }
 
     /**
@@ -182,7 +278,7 @@ public final class ModFiles {
         if (keepSettings) {
             File bepInEx = new File(game, "BepInEx");
             delete(new File(game, "Assets"), stuck);
-            for (String name : new String[]{"interop", "core", "cache", "unity-libs", SET_ASIDE, "LogOutput.log", STATE}) {
+            for (String name : new String[]{"interop", "core", "cache", "unity-libs", SET_ASIDE, "LogOutput.log", STATE, REMOVED}) {
                 delete(new File(bepInEx, name), stuck);
             }
             for (Item item : items) delete(new File(bepInEx, item.path()), stuck);

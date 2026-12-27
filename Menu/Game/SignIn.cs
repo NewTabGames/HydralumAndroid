@@ -42,6 +42,6 @@ internal static class SignIn
         if (!open) return;
         MenuPlugin.Window.Close();
         OldMenus.Close();
-        Open(Refused ? "The game didn't accept your last sign-in. Sign in again and paste the new link." : "");
+        Open(Refused ? "The game didn't accept your last sign-in. Sign in again." : "");
     }
 }

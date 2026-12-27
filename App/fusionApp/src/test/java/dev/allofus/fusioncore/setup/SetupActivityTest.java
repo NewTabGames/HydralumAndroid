@@ -116,7 +116,13 @@ public class SetupActivityTest {
         if (v instanceof ViewGroup g) for (int i = 0; i < g.getChildCount(); i++) { TextView t = find(g.getChildAt(i), text); if (t != null) return t; }
         return null;
     }
-    private void has(String... all) { for (String s : all) assertNotNull("missing: " + s, find(s)); }
+    private void has(String... all) { for (String s : all) assertNotNull("missing: " + s + ", there is: " + words(screen.get().findViewById(android.R.id.content)), find(s)); }
+    private static String words(View v) {
+        if (v instanceof TextView t) return t.getText() + " | ";
+        StringBuilder all = new StringBuilder();
+        if (v instanceof ViewGroup g) for (int i = 0; i < g.getChildCount(); i++) all.append(words(g.getChildAt(i)));
+        return all.toString();
+    }
     private void tap(String s) { has(s); assertTrue(find(s).isEnabled()); find(s).performClick(); shadowOf(Looper.getMainLooper()).idle(); }
 
     private void shot(String name) throws IOException {
@@ -270,7 +276,7 @@ public class SetupActivityTest {
         Files.write(new File(bepInEx, "plugins/Reactor.dll").toPath(), ModFilesTest.dll("x", 8).bytes());
         Files.writeString(new File(bepInEx, "LogOutput.log").toPath(), "Error loading [Hydra 2.3.0]: something\n");
         back();
-        has("Update Among Us", "Put the Menu's Own Files Back", "Share Report", "Edit Files", "Reactor.dll", "Start Among Us");
+        has("Update Among Us", "Restore Hydralum Files", "Share Report", "Edit Files", "Reactor.dll", "Start Among Us");
         shot(name);
     }
     @Test public void everythingOnAPhone() throws Exception { everything("9-all"); }
@@ -373,7 +379,7 @@ public class SetupActivityTest {
         back();
         has("Changed by hand: HydraMenu.dll", "Reactor.dll");
         shot("6-trouble");
-        tap("Put the Menu's Own Files Back");
+        tap("Restore Hydralum Files");
         settle();
         has("Fixed HydraMenu.dll");
         game("2027.1.5", "arm64");
@@ -782,6 +788,264 @@ public class SetupActivityTest {
             one.pause().stop().destroy();
         }
     }
+
+    // ---- microG --------------------------------------------------------------------------------------
+
+    // Stands in for the app: gives what's next in line, and remembers what it was asked
+    private static final class FakeMicroG extends android.os.Binder {
+        final java.util.ArrayDeque<android.os.Bundle> next = new java.util.ArrayDeque<>();
+        final java.util.List<String> asked = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        Runnable whenAsked = () -> { };
+        FakeMicroG gives(String key, String value) { android.os.Bundle b = new android.os.Bundle(); b.putString(key, value); next.add(b); return this; }
+        @Override protected boolean onTransact(int code, android.os.Parcel data, android.os.Parcel reply, int flags) {
+            data.enforceInterface("com.google.android.auth.IAuthManagerService");
+            String text = data.readString(), scope = code == MicroG.GET ? data.readString() : "";
+            assertEquals(1, data.readInt());
+            android.os.Bundle about = android.os.Bundle.CREATOR.createFromParcel(data);
+            assertEquals("com.newtabgames.hydralum", about.getString("androidPackageName"));
+            asked.add(code == MicroG.GET ? "get " + text : "clear " + text);
+            if (code == MicroG.GET) assertTrue(scope, scope.startsWith("audience:server:client_id:229679017402-"));
+            whenAsked.run();
+            android.os.Bundle said = code == MicroG.GET ? next.remove() : new android.os.Bundle();
+            reply.writeNoException();
+            reply.writeInt(1);
+            said.writeToParcel(reply, 0);
+            return true;
+        }
+    }
+    private FakeMicroG microG(String app) {
+        android.content.pm.PackageInfo info = new android.content.pm.PackageInfo();
+        info.packageName = app;
+        info.applicationInfo = new android.content.pm.ApplicationInfo();
+        info.applicationInfo.packageName = app;
+        info.applicationInfo.enabled = true;
+        shadowOf(app().getPackageManager()).installPackage(info);
+        FakeMicroG one = new FakeMicroG();
+        shadowOf(app()).setComponentNameAndServiceForBindService(new android.content.ComponentName(app, "com.google.android.gms.auth.GetToken"), one);
+        return one;
+    }
+    private android.app.Application app() { return (android.app.Application) app.getApplicationContext(); }
+    private interface Work<T> { T get() throws Exception; }
+    // Off the main thread, which has to keep going for the answer to come
+    private <T> T away(Work<T> work) throws Exception {
+        var one = new java.util.concurrent.FutureTask<T>(work::get);
+        new Thread(one).start();
+        for (int i = 0; i < 500 && !one.isDone(); i++) { Thread.sleep(10); shadowOf(Looper.getMainLooper()).idle(); }
+        return one.get(1, java.util.concurrent.TimeUnit.SECONDS);
+    }
+    private void until(Work<Boolean> done) throws Exception {
+        for (int i = 0; i < 300; i++) { shadowOf(Looper.getMainLooper()).idle(); if (done.get()) return; Thread.sleep(10); }
+        fail("never happened");
+    }
+    private String saved() throws IOException { return Files.readString(Account.file(app).toPath()); }
+
+    @Test public void microGIsAskedForTheGamesSignIn() throws Exception {
+        assertNull(MicroG.app(app));
+        assertTrue(away(() -> MicroG.ask(app, "me@example.com")).wrong().contains("isn't installed"));
+        String good = token(58, ""), old = token(20, "");
+        for (String one : new String[]{"app.revanced.android.gms", "app.morphe.android.gms"}) {
+            FakeMicroG fake = microG(one).gives("authtoken", good);
+            assertEquals(one, MicroG.app(app));
+            assertEquals(one.replace(".android.gms", ""), MicroG.accountType(one));
+            assertEquals(good, away(() -> MicroG.ask(app, "me@example.com")).signIn());
+            assertEquals(List.of("get me@example.com"), fake.asked);
+        }
+        // One that's almost over is thrown away for a new one
+        FakeMicroG fake = microG("app.morphe.android.gms").gives("authtoken", old).gives("authtoken", good);
+        assertEquals(good, away(() -> MicroG.ask(app, "me@example.com")).signIn());
+        assertEquals(List.of("get me@example.com", "clear " + old, "get me@example.com"), fake.asked);
+        // It wants to ask the player something
+        android.os.Bundle ask = new android.os.Bundle();
+        ask.putParcelable("userRecoveryIntent", new Intent("microg.ask"));
+        fake.next.add(ask);
+        assertEquals("microg.ask", away(() -> MicroG.ask(app, "me@example.com")).ask().getAction());
+        fake.gives("Error", "NetworkError").gives("Error", "BadAuthentication");
+        assertTrue(away(() -> MicroG.ask(app, "me@example.com")).wrong().contains("couldn't reach Google"));
+        assertTrue(away(() -> MicroG.ask(app, "me@example.com")).wrong().contains("BadAuthentication"));
+        // It breaks
+        assertTrue(away(() -> MicroG.ask(app, "me@example.com")).wrong().contains("didn't answer"));
+    }
+    @Test public void microGRenewsOnlyWhenNeeded() throws Exception {
+        FakeMicroG fake = microG("app.morphe.android.gms");
+        String low = token(10, ""), mid = token(30, ""), good = token(58, "");
+        Account.save(Account.file(app), low);
+        assertTrue(away(() -> MicroG.renew(app, MicroG.FRESH)));
+        assertEquals("a link's sign-in is left alone", low, saved());
+        MicroG.use(app, "me@example.com");
+        Account.save(Account.file(app), mid);
+        assertTrue(away(() -> MicroG.renew(app, MicroG.LOW)));
+        assertEquals(List.of(), fake.asked);
+        fake.gives("authtoken", good);
+        assertTrue(away(() -> MicroG.renew(app, MicroG.FRESH)));
+        assertEquals(good, saved());
+        // What still works stays when renewing fails
+        Account.save(Account.file(app), low);
+        for (String bad : new String[]{"broken", token(-5, "")}) {
+            fake.gives("authtoken", bad).gives("authtoken", bad);
+            assertFalse(away(() -> MicroG.renew(app, MicroG.LOW)));
+            assertEquals(low, saved());
+            assertNotNull(MicroG.wrong());
+        }
+        // Signed out while it was asking
+        Account.signOut(Account.file(app));
+        fake.gives("authtoken", good).whenAsked = () -> MicroG.forget(app);
+        assertTrue(away(() -> MicroG.renew(app, MicroG.FRESH)));
+        assertFalse(Account.file(app).exists());
+    }
+    @Test public void withoutMicroGItSaysWhereToGetIt() throws Exception {
+        AllFiles.on = (true);
+        game("2026.12.1", "arm64");
+        open();
+        press(account("Sign In", "30-microg-account"), "Sign In with microG");
+        assertEquals(MicroGActivity.class.getName(), shadowOf(app).getNextStartedActivity().getComponent().getClassName());
+        var one = Robolectric.buildActivity(MicroGActivity.class).setup().get();
+        var tell = (android.app.AlertDialog) org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        tell.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals("https://morphe.software/microg", shadowOf(app).getNextStartedActivity().getDataString());
+        assertTrue(one.isFinishing());
+    }
+    @Test public void signingInWithMicroG() throws Exception {
+        AllFiles.on = (true);
+        game("2026.12.1", "arm64");
+        String good = token(58, ",\"email\":\"me@example.com\""), newer = token(59, ",\"email\":\"me@example.com\"");
+        FakeMicroG fake = microG("app.morphe.android.gms");
+        android.os.Bundle ask = new android.os.Bundle();
+        ask.putParcelable("userRecoveryIntent", new Intent("microg.ask"));
+        fake.next.add(ask);
+        fake.gives("authtoken", good);
+        var one = Robolectric.buildActivity(MicroGActivity.class).setup().get();
+        var pick = shadowOf(one).getNextStartedActivityForResult();
+        assertEquals("[app.morphe]", java.util.Arrays.toString(pick.intent.getStringArrayExtra("allowableAccountTypes") != null ? pick.intent.getStringArrayExtra("allowableAccountTypes") : pick.intent.getStringArrayExtra("accountTypes")));
+        shadowOf(one).receiveResult(pick.intent, android.app.Activity.RESULT_OK, new Intent().putExtra(android.accounts.AccountManager.KEY_ACCOUNT_NAME, "me@example.com"));
+        android.content.Intent[] asks = new Intent[1];
+        until(() -> { var next = shadowOf(one).getNextStartedActivityForResult(); if (next != null) asks[0] = next.intent; return asks[0] != null; });
+        assertEquals("microg.ask", asks[0].getAction());
+        assertNull(MicroG.account(app));
+        shadowOf(one).receiveResult(asks[0], android.app.Activity.RESULT_OK, null);
+        until(one::isFinishing);
+        assertEquals(good, saved());
+        assertEquals("me@example.com", MicroG.account(app));
+
+        open();
+        has("Signed in. It renews by itself.", "Change", "Start Among Us");
+        View window = account("Change", "31-microg-signed-in");
+        assertNotNull(find(window, "me@example.com"));
+        press(window, "Sign Out");
+        assertNotNull(find(window, "Not signed in"));
+        assertNull(MicroG.account(app));
+        assertFalse(Account.file(app).exists());
+
+        // A link takes over
+        MicroG.use(app, "me@example.com");
+        copy("https://accounts.innersloth.com/account-management?token=" + newer);
+        press(window, "Paste & Save");
+        assertNull(MicroG.account(app));
+        assertNotNull(find(window, "Expires in 59 min."));
+        ShadowAlertDialog.getLatestAlertDialog().dismiss();
+    }
+    @Test public void theSetupScreenRenewsIt() throws Exception {
+        AllFiles.on = (true);
+        game("2026.12.1", "arm64");
+        MicroG.use(app, "me@example.com");
+        Files.writeString(Account.file(app).toPath(), token(-5, ""));
+        String good = token(58, "");
+        FakeMicroG fake = microG("app.morphe.android.gms").gives("authtoken", good);
+        open();
+        until(() -> find("Signed in. It renews by itself.") != null);
+        settle();
+        assertEquals(good, saved());
+        assertEquals(1, fake.asked.size());
+        // It can't: says so, once, and the game can still be started
+        Files.writeString(Account.file(app).toPath(), token(-5, ""));
+        fake.gives("Error", "BadAuthentication");
+        back();
+        until(() -> find("BadAuthentication") != null);
+        settle();
+        has("Sign in again for free chat.", "Sign In", "Start Among Us");
+        shot("32-microg-could-not-renew");
+        assertEquals(2, fake.asked.size());
+    }
+    @Test public void microGCancelledChangesNothing() throws Exception {
+        microG("app.morphe.android.gms");
+        var one = Robolectric.buildActivity(MicroGActivity.class).setup().get();
+        shadowOf(one).receiveResult(shadowOf(one).getNextStartedActivityForResult().intent, android.app.Activity.RESULT_CANCELED, null);
+        assertTrue(one.isFinishing());
+        assertNull(MicroG.account(app));
+        assertFalse(Account.file(app).exists());
+    }
+
+    // ---- Mods ----------------------------------------------------------------------------------------
+
+    private View mods() { return ShadowDialog.getLatestDialog().findViewById(android.R.id.content); }
+    private void delete(View window, String mod, String picture) throws Exception {
+        described(window, "Delete " + mod).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        var ask = (android.app.AlertDialog) ShadowDialog.getLatestDialog();
+        if (picture != null) { picture(ask.getWindow().getDecorView(), picture); noCut(ask.getWindow().getDecorView()); }
+        ask.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
+        until(() -> described(window, "Delete " + mod) == null && find("Checking...") == null);
+    }
+    private void mods(String name) throws Exception {
+        AllFiles.on = (true);
+        game("2026.12.1", "arm64");
+        open();
+        assertNull(clickable(screen.get().findViewById(android.R.id.content), "Mods"));
+        tap("Edit Files");
+        var files = ShadowDialog.getLatestDialog();
+        View window = mods();
+        for (String s : new String[]{"HydraMenu.dll", "part of Hydralum", "+ Add Mod", "Shapes"}) assertNotNull(s, find(window, s));
+
+        press(window, "+ Add Mod");
+        Intent pick = shadowOf(screen.get()).getNextStartedActivityForResult().intent;
+        assertEquals(Intent.ACTION_OPEN_DOCUMENT, pick.getAction());
+        var file = android.net.Uri.parse("content://files/AuraMenu.dll");
+        shadowOf(app.getContentResolver()).registerInputStream(file, new ByteArrayInputStream(ModFilesTest.mod(1, true)));
+        shadowOf(screen.get()).receiveResult(pick, android.app.Activity.RESULT_OK, new Intent().setData(file));
+        until(() -> find(window, "Added AuraMenu.dll") != null && find("Checking...") == null);
+        assertTrue(new File(bepInEx, "plugins/AuraMenu.dll").isFile());
+        assertNotNull(find(window, "600 B"));
+        View all = ShadowDialog.getLatestDialog().getWindow().getDecorView();
+        relay(all);
+        picture(all, name);
+        noCut(all);
+        has("Other mods");
+        delete(window, "AuraMenu.dll", null);
+        assertFalse(new File(bepInEx, "plugins/AuraMenu.dll").exists());
+        assertNull(find("Other mods"));
+
+        var text = android.net.Uri.parse("content://files/notes.txt");
+        shadowOf(app.getContentResolver()).registerInputStream(text, new ByteArrayInputStream("hello".getBytes()));
+        press(window, "+ Add Mod");
+        shadowOf(screen.get()).receiveResult(shadowOf(screen.get()).getNextStartedActivityForResult().intent, android.app.Activity.RESULT_OK, new Intent().setData(text));
+        until(() -> find(window, "That isn't a mod.") != null && find("Checking...") == null);
+
+        // One of ours stays away, also after coming back, until it's put back
+        delete(window, "HydraMenu.dll", name + "-delete");
+        back();
+        assertFalse(new File(bepInEx, "plugins/HydraMenu.dll").exists());
+        press(window, "Shapes");
+        assertNotNull(find(window, "Nothing here yet."));
+        files.dismiss();
+        has("Deleted: HydraMenu.dll", "Start Among Us");
+        shot(name + "-deleted");
+        tap("Restore Hydralum Files");
+        settle();
+        assertTrue(new File(bepInEx, "plugins/HydraMenu.dll").isFile());
+        assertNull(find("Deleted:"));
+    }
+    private static void relay(View v) {
+        v.measure(View.MeasureSpec.makeMeasureSpec(v.getWidth(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(v.getHeight(), View.MeasureSpec.EXACTLY));
+        v.layout(0, 0, v.getMeasuredWidth(), v.getMeasuredHeight());
+    }
+    private static View described(View v, String start) {
+        if (v.getContentDescription() != null && v.getContentDescription().toString().startsWith(start)) return v;
+        if (v instanceof ViewGroup g) for (int i = 0; i < g.getChildCount(); i++) { View found = described(g.getChildAt(i), start); if (found != null) return found; }
+        return null;
+    }
+    @Test public void modsWindow() throws Exception { mods("40-mods"); }
+    @Test @Config(qualifiers = "w891dp-h411dp-land-xhdpi") public void modsOnItsSide() throws Exception { mods("40-mods-side"); }
+    @Test @Config(qualifiers = "w320dp-h480dp-hdpi") public void modsSmallBigText() throws Exception { RuntimeEnvironment.setFontScale(1.5f); mods("40-mods-small"); }
 
     @Test public void expiredSignInIsShown() throws Exception {
         AllFiles.on = (true);

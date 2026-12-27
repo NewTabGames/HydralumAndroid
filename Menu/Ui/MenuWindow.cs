@@ -321,7 +321,7 @@ internal sealed class MenuWindow
         string[] words = (query ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
         if (words.Length == 0)
         {
-            page.Info("Type the name of an option.");
+            if (!side) page.Info("Type the name of an option.");      // Side Tabs says it where the text goes
             return;
         }
 
@@ -330,7 +330,7 @@ internal sealed class MenuWindow
         foreach (Page tab in c.Tabs.Where(t => t.Shown))
         foreach (var (row, inside) in RowsWithin(tab))
         {
-            if (row.Kind is RowKind.Heading or RowKind.Info or RowKind.Option or RowKind.Check) continue;
+            if (row.Kind is RowKind.Heading or RowKind.Option or RowKind.Check || (row.Kind == RowKind.Info && !row.InSearch)) continue;
             string text = $"{row.Label} {row.Note} {row.Section} {tab.Title} {inside}{(row.NeedsHost ? " host" : "")}";
             if (!words.All(w => text.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0)) continue;
             if (++found > MaxResults) continue;
@@ -525,7 +525,7 @@ internal sealed class MenuWindow
 
     // The small menus leave most of the screen to the game, and can be dragged anywhere.
     // Pill Menu is only a search bar. What it finds opens under it, or above it near the bottom.
-    // Side Tabs is only the categories. Tapping one opens it beside the strip, tapping it again
+    // Side Tabs is only the categories and Search. Tapping one opens it beside the strip, tapping it again
     // closes it. The Hydralum button stays on the screen and opens and closes the strip.
     private const float PillGap = 6f, StripWidth = 116f;
 
@@ -548,7 +548,7 @@ internal sealed class MenuWindow
         {
             // On a narrow screen the page gives up some width, so it fits beside the strip wherever that is.
             pageWidth = Mathf.Min(pageWidth, Mathf.Max(320f, (room - StripWidth) / 2f - PillGap), room - StripWidth - PillGap);
-            stripHeight = StripRow * categories.Count;
+            stripHeight = StripRow * StripLines;
         }
         panel = Kit.Rect(side ? "SideTabs" : "Pill", root);
         rail = bar = strip = pageTabs = body = null;
@@ -616,11 +616,11 @@ internal sealed class MenuWindow
         Kit.Across(pageTabs, 0, tabsHeight);
     }
 
-    // Side Tabs: the open category's tabs, or Back + title on an opened page.
+    // Side Tabs: the search text, the open category's tabs, or Back + title on an opened page.
     private void BuildPageTabs()
     {
         if (pageTabs == null) return;
-        string key = opened.Count > 0 ? "<" + opened.Peek().Title : browsing ? TabsKey : "";
+        string key = opened.Count > 0 ? "<" + opened.Peek().Title : query != null ? "?" + query : browsing ? TabsKey : "";
         if (key == tabsKey)
         {
             if (opened.Count == 0 && browsing) MarkTab();
@@ -636,6 +636,11 @@ internal sealed class MenuWindow
             BuildBack(pageTabs, pageWidth);
             tabsHeight = Style.Bar;
         }
+        else if (query != null)
+        {
+            BuildPageSearch();
+            tabsHeight = Style.Bar;
+        }
         else if (browsing && category.Tabs.Count(t => t.Shown) > 1)
         {
             int lines = BuildTabs(pageTabs, pageWidth);
@@ -644,17 +649,41 @@ internal sealed class MenuWindow
         PlacePage();
     }
 
-    // All of them fit on the screen: on short ones they're less tall.
-    private float StripRow => Mathf.Clamp((safe.height / scale - PillEdge * 2) / categories.Count, 24f, 40f);
+    // What was typed (tap it to type again), and Clear once there's something. The Search line of the strip closes it.
+    private void BuildPageSearch()
+    {
+        const float clearWidth = 70f;
+        bool empty = query.Length == 0;
+        float right = empty ? 0 : clearWidth;
+        Image field = Kit.Button("Query", pageTabs, Style.Over(Style.Rail), AskSearch);
+        Kit.Fill(field.rectTransform, 0, 0, right, 0);
+        var text = Kit.Label("Text", field.transform, empty ? "Type the name of an option" : query, Style.TextSize, empty ? Style.Muted : Style.Text);
+        Kit.Fill(text.rectTransform, Style.Pad, 0, 4f, 0);
+        Kit.Fit(text, Style.TextSize, pageWidth - right - Style.Pad - 4f, Style.Bar);
+        if (empty) return;
+
+        Image clear = Kit.Button("Clear", pageTabs, Style.Over(Style.Rail), () => { Search(""); AskSearch(); });
+        Kit.TopRight(clear.rectTransform, 0, 0, clearWidth, Style.Bar);
+        var clearText = Kit.Label("Text", clear.transform, "Clear", Style.SmallSize, Style.Accent, TextAlignmentOptions.Center);
+        Kit.Fill(clearText.rectTransform);
+        Kit.Fit(clearText, Style.SmallSize, clearWidth - 4f, Style.Bar);
+    }
+
+    // The last line of the strip. It's not one of the categories, it only opens the search.
+    private readonly Category searchLine = new("Search");
+    private int StripLines => categories.Count + 1;
+
+    // All of them fit on the screen, with some room left to drag the strip up and down: on short ones they're less tall.
+    private float StripRow => Mathf.Clamp((safe.height / scale - PillEdge * 2) / StripLines, 24f, 36f);
 
     private void BuildStrip()
     {
         if (strip == null) return;
         float height = StripRow, y = -height;
-        foreach (Category c in categories)
+        foreach (Category c in categories.Append(searchLine))
         {
             Category to = c;
-            bool current = browsing && c == category;
+            bool current = c == searchLine ? query != null : browsing && c == category;
             y += height;
             if (!LineChanged(c, current)) continue;
             Image item = Kit.Button(c.Name, strip, current ? Style.Control : Color.clear, () => { if (!movedPill) TapCategory(to); });
@@ -692,9 +721,20 @@ internal sealed class MenuWindow
 
     private void TapCategory(Category to)
     {
+        if (to == searchLine) { TapSearch(); return; }
         if (!browsing || to != category || opened.Count > 0) { Choose(to, TabIndex(to)); return; }
         RememberScroll();
         browsing = false;
+        BuildBar();
+    }
+
+    // Opens the search and asks what for, or closes it.
+    private void TapSearch()
+    {
+        RememberScroll();
+        if (query == null || opened.Count > 0) { Search(query); AskSearch(); return; }
+        Platform.StopText();
+        query = null;
         BuildBar();
     }
 
@@ -1277,7 +1317,7 @@ internal sealed class MenuWindow
     internal bool PageComplete => waiting == null;
 
     // How tall a small menu's page would like to be, counting the rows that are still coming.
-    private float Wants => opened.Count > 0 || browsing || !string.IsNullOrWhiteSpace(query)
+    private float Wants => opened.Count > 0 || browsing || (side ? query != null : !string.IsNullOrWhiteSpace(query))
         ? content.sizeDelta.y + tabsHeight + (waiting != null ? (waiting.Count - rows.Count) * Style.Row : 0) : 0;
 
     // Makes rows for as long as this allows (in milliseconds): the ones above `down` can be seen, so those get more time.

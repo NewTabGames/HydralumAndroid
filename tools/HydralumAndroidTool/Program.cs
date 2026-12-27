@@ -14,7 +14,8 @@ using Mono.Cecil;
 //       the rewritten paths to <listFile>.new (same order) so MSBuild can swap them in the Compile list.
 //       rules.txt: one rule per line, "FIND<TAB>REPLACE", literal text; '#' lines are comments.
 //   strip <assembly.dll> [referenceDir...]
-//       Removes every [BepInEx.BepInProcess] attribute (the PC build only loads in "Among Us.exe").
+//       Removes every [BepInEx.BepInProcess] attribute (the PC build only loads in "Among Us.exe"). Fails when a game list
+//       is made from an address: `new Il2CppReferenceArray<T>(20)` means "the list at address 20", not one of 20 long (20L).
 //   coverage <malum.dll> <hydra.dll> <menu.dll> <report.txt> <left-out.txt>
 //       Lists every setting the old menus' own pages change that the combined touch menu (Menu/) never does, except
 //       the ones left-out.txt names.
@@ -82,6 +83,11 @@ static int Strip(string dll, string[] refDirs)
     using (var asm = AssemblyDefinition.ReadAssembly(ms, new ReaderParameters { ReadSymbols = false, AssemblyResolver = resolver }))
     {
         foreach (string d in resolverDirs) resolver.AddSearchDirectory(d);
+        var wrong = asm.MainModule.GetTypes().SelectMany(t => t.Methods).Where(m => m.HasBody && m.Body.Instructions.Any(i =>
+            i.OpCode.Code == Mono.Cecil.Cil.Code.Newobj && i.Previous?.OpCode.Code is Mono.Cecil.Cil.Code.Conv_I or Mono.Cecil.Cil.Code.Conv_U
+            && i.Operand is MethodReference c && c.DeclaringType.Namespace == "Il2CppInterop.Runtime.InteropTypes.Arrays" && c.Parameters.Count == 1)).ToList();
+        foreach (var m in wrong) Console.Error.WriteLine($"HydralumAndroidTool : error : {m.FullName} makes a game list from a number that is taken for an address, which crashes. Write the length as a long.");
+        if (wrong.Count > 0) return 1;
         foreach (var type in asm.MainModule.GetTypes())
         {
             foreach (var a in type.CustomAttributes.Where(a => a.AttributeType.FullName == "BepInEx.BepInProcess").ToList())

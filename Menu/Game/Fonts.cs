@@ -1,5 +1,6 @@
 // The menu's own font (Settings > Menu > Font): the game's, the one on the game's KILL button, one that comes with the
-// menu (tools/make-fonts.py), or a file from the Fonts folder. Only this menu uses it; the game's own text stays the same.
+// menu (tools/make-fonts.py), or a file from the Fonts folder. The same ones can go on the game's buttons (GameButtons.cs);
+// the rest of the game's text stays the same.
 
 using System;
 using System.Collections.Generic;
@@ -86,17 +87,70 @@ internal static class Fonts
         if (font.Length == 0 || (loaded.TryGetValue(font, out TMP_FontAsset there) && there != null)) return;
         if (font == AmongUs)
         {
-            TMP_FontAsset its = Resources.Load<TMP_FontAsset>("Fonts & Materials/Brook SDF");
-            if (its == null) throw new InvalidOperationException("This version of Among Us doesn't have that font.");
-            loaded[font] = FontLoader.Copy(its, game, 0.06f, 1.2f, 4f);
+            loaded[font] = FontLoader.Copy(Brook(), game, 0.06f, 1.2f, 4f);
             return;
         }
-        string file = Ours.Contains(font) ? OurFile(font) : Path.Combine(Folder, font);
-        if (!File.Exists(file)) throw new InvalidOperationException("That font file isn't there any more.");
+        string file = FileOf(font);
         // A broken file could take the whole game down. This is still on then, so the next start doesn't try it again.
         Platform.FontTrying = true;
         try { loaded[font] = FontLoader.Load(file, game); }
         finally { Platform.FontTrying = false; }
+    }
+
+    private static TMP_FontAsset Brook()
+    {
+        TMP_FontAsset its = Resources.Load<TMP_FontAsset>("Fonts & Materials/Brook SDF");
+        return its != null ? its : throw new InvalidOperationException("This version of Among Us doesn't have that font.");
+    }
+
+    private static string FileOf(string font)
+    {
+        string file = Ours.Contains(font) ? OurFile(font) : Path.Combine(Folder, font);
+        return File.Exists(file) ? file : throw new InvalidOperationException("That font file isn't there any more.");
+    }
+
+    // ---- on the game's buttons: made again for those, as big as the font they have ------------------------------------
+
+    private static TMP_FontAsset onButtons;
+    private static string onButtonsName;
+
+    // null when it worked, otherwise what went wrong.
+    internal static string ChooseForButtons(string font)
+    {
+        try
+        {
+            if (font.Length > 0 && (font != onButtonsName || onButtons == null))
+            {
+                string file = FileOf(font);
+                TMP_FontAsset its = Brook();
+                if (game != null) Platform.ReadyForFonts(game);     // the menu's fonts keep their own shader
+                Platform.ButtonFontTrying = true;       // as in Load
+                try { onButtons = FontLoader.Load(file, its, 16, 3f); }
+                finally { Platform.ButtonFontTrying = false; }
+                onButtonsName = font;
+            }
+            Platform.ButtonFont = font;
+            return null;
+        }
+        catch (Exception ex)
+        {
+            Platform.LogError($"Button font {font}: {ex}");
+            return ex is InvalidOperationException ? ex.Message : "That font couldn't be loaded.";
+        }
+    }
+
+    // The chosen one, or null for the game's own.
+    internal static TMP_FontAsset ForButtons()
+    {
+        string font = Platform.ButtonFont;
+        if (font.Length == 0) return null;
+        if (font == onButtonsName && onButtons != null) return onButtons;
+        bool stopped = Platform.ButtonFontTrying;
+        if (stopped) Platform.LogError($"Button font {font}: the game stopped while loading it, so the buttons went back to the normal one");
+        if (!stopped && ChooseForButtons(font) == null) return onButtons;
+        Platform.ButtonFontTrying = false;
+        Platform.ButtonFont = "";
+        return null;
     }
 
     // Unity only reads fonts from a file
@@ -114,6 +168,8 @@ internal static class Fonts
     internal static void Delete(string font)
     {
         if (Platform.FontName == font) Platform.FontName = "";
+        if (Platform.ButtonFont == font) Platform.ButtonFont = "";
+        if (onButtonsName == font) onButtonsName = null;
         loaded.Remove(font);
         try { File.Delete(Path.Combine(Folder, font)); }
         catch (Exception ex) { Platform.LogError($"Deleting {font}: {ex.Message}"); }

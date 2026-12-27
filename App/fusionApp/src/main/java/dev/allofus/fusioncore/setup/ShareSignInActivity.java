@@ -52,6 +52,7 @@ public final class ShareSignInActivity extends Activity {
     private void save(File file, String signIn) {
         try {
             Account.save(file, signIn);
+            MicroG.forget(this);
             show(null);
         } catch (Account.Refused | IOException e) {
             show(e.getMessage());

@@ -41,7 +41,7 @@ public class MenuPlugin : BasePlugin
 
 public class MenuDriver : MonoBehaviour
 {
-    private string lastError;
+    private string lastError, lastButtonError;
     private bool removed, started, updateShown;
 
     public MenuDriver(IntPtr ptr) : base(ptr) { }
@@ -95,7 +95,7 @@ public class MenuDriver : MonoBehaviour
         {
             if (removed) return;
             Smooth.FrameStart();
-            if (global::MalumMenu.MalumMenu.isPanicked) { removed = true; KillLabel.Restore(); MenuPlugin.Window.Remove(); if (Platform.HighRefresh) RefreshRate.Ask(false); ScreenTools.Restore(); return; }
+            if (global::MalumMenu.MalumMenu.isPanicked) { removed = true; GameButtons.Restore(); MenuPlugin.Window.Remove(); if (Platform.HighRefresh) RefreshRate.Ask(false); ScreenTools.Restore(); return; }
             if (!started)
             {
                 started = true;
@@ -119,7 +119,6 @@ public class MenuDriver : MonoBehaviour
                 Log($"Update required: {MenuPlugin.Window.UpdateTo}");
             }
             TouchExtras.Tick();
-            KillLabel.Tick();
             HostTools.Tick();
             LookTools.Tick();
             SignIn.Tick();
@@ -135,6 +134,19 @@ public class MenuDriver : MonoBehaviour
             if (error == lastError) return;   // log a repeating error once
             lastError = error;
             Platform.LogError($"Menu: {error}");
+        }
+    }
+
+    private void LateUpdate()
+    {
+        if (removed) return;
+        try { GameButtons.Tick(); }
+        catch (Exception ex)
+        {
+            string error = ex.ToString();
+            if (error == lastButtonError) return;
+            lastButtonError = error;
+            Platform.LogError($"Game buttons: {error}");
         }
     }
 }

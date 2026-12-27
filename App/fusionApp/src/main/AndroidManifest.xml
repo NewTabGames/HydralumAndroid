@@ -35,6 +35,11 @@
     <meta-data android:name="notch.config" android:value="portrait|landscape" />
     <meta-data android:name="unity.auto-report-fully-drawn" android:value="true" />
     <meta-data android:name="com.google.android.gms.version" android:value="12451000" />
+    <!-- For microG, which signs the player in to the game with their own Google account: Google only does that for Among Us -->
+    <meta-data android:name="app.morphe.android.gms.SPOOFED_PACKAGE_NAME" android:value="com.innersloth.spacemafia" />
+    <meta-data android:name="app.morphe.android.gms.SPOOFED_PACKAGE_SIGNATURE" android:value="4f68482d82a8a932da61b30721310e5dfa0976fa" />
+    <meta-data android:name="app.revanced.android.gms.SPOOFED_PACKAGE_NAME" android:value="com.innersloth.spacemafia" />
+    <meta-data android:name="app.revanced.android.gms.SPOOFED_PACKAGE_SIGNATURE" android:value="4f68482d82a8a932da61b30721310e5dfa0976fa" />
     <provider
         android:name="androidx.core.content.FileProvider"
         android:authorities="${applicationId}.report"
@@ -66,6 +71,11 @@
         <data android:mimeType="text/plain" />
       </intent-filter>
     </activity>
+    <activity
+        android:name="dev.allofus.fusioncore.setup.MicroGActivity"
+        android:theme="@android:style/Theme.Translucent.NoTitleBar"
+        android:configChanges="orientation|screenLayout|screenSize|smallestScreenSize|keyboardHidden|uiMode|density"
+        android:exported="false" />
     <!-- The menu's Add Font button -->
     <activity
         android:name="dev.allofus.fusioncore.setup.AddFontActivity"

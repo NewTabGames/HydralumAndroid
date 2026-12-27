@@ -164,6 +164,10 @@ internal static class PlayerTools
     // Hydra's Kick Player: the game's own kick as host, the vent-boot trick otherwise. It says itself when it can't.
     internal static void Kick(PlayerControl p) => HydraTools.KickPlayer(p);
 
+    // Hydra's Kill Host (Troll tab): floods the host with shapeshift requests until it trips its own rate limit and
+    // the backend kicks it. Server-authoritative lobbies only; it says itself when it can't.
+    internal static void KillHost() => HydraTools.ForceHost();
+
     // Kicks everyone but you and the host, the same way Hydra's Troll tab does (the vent-boot anticheat trick, so it
     // works even when you're not the host on official servers).
     internal static void KickEveryone()

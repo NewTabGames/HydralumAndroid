@@ -9,7 +9,6 @@ using System.Reflection;
 using System.Runtime;
 using System.Runtime.CompilerServices;
 using UnityEngine;
-using Cheats = MalumMenu.CheatToggles;
 using HydraMain = HydraMenu.Hydra;
 using MalumRoot = MalumMenu.MalumMenu;
 
@@ -17,10 +16,10 @@ namespace HydralumMobile;
 
 internal static class Smooth
 {
-    private static float nextLook;
     private static bool failed;
 
-    // Unity draws each of these several times a frame, also the ones that then find out they're closed.
+    // Unity draws each of these several times a frame, also the ones that then find out they're closed. Malum does the
+    // same for its small windows (PopupWindows).
     internal static void Tick(bool updateNeeded)
     {
         if (failed) return;
@@ -30,20 +29,6 @@ internal static class Smooth
             Set(HydraMain.notifications, HydraMain.notifications.notifications.Count > 0);
             Layout(HydraMain.mainUI, hydra || malum || updateNeeded);       // both, so switching between them is ready at once
             Layout(MalumRoot.menuUI, malum || hydra || updateNeeded);
-            malum |= MalumRoot.menuKeepSubwindowsOpen.Value;                // the small windows stay without the big one
-            Set(MalumRoot.doorsUI, malum || global::MalumMenu.DoorsUI._doorsToSpamClose.Count > 0 || global::MalumMenu.DoorsUI._doorsToSpamOpen.Count > 0);
-
-            if (Time.unscaledTime < nextLook) return;
-            nextLook = Time.unscaledTime + 0.2f;
-            Set(MalumRoot.consoleUI, malum);
-            Set(MalumRoot.debugUI, malum);
-            Set(MalumRoot.tasksUI, malum);
-            Set(MalumRoot.protectUI, malum);
-            Set(MalumRoot.hostSettingsUI, malum);
-            Set(MalumRoot.chatLogUI, malum);
-            Set(MalumRoot.windowScalesUI, malum);
-            Set(MalumRoot.keybindsUI, malum);
-            Set(MalumRoot.inventoryOutfitsUI, Cheats.showWardrobeOverlay && PlayerCustomizationMenu.Instance != null);
         }
         catch (Exception ex)
         {

@@ -2,6 +2,7 @@ package dev.allofus.fusioncore.setup;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
@@ -58,7 +59,7 @@ public final class AddFontActivity extends Activity {
             String said;
             try (InputStream in = getContentResolver().openInputStream(file)) {
                 if (in == null) throw new IOException("No file");
-                said = said(add(new File(Utilities.getExternalFusionCoreDirectory(SetupActivity.GAME, null), "BepInEx/config/Hydralum/Fonts"), nameOf(file), in));
+                said = said(add(new File(Utilities.getExternalFusionCoreDirectory(SetupActivity.GAME, null), "BepInEx/config/Hydralum/Fonts"), nameOf(this, file, "Font"), in));
             } catch (IOException | RuntimeException e) {
                 Log.e("HydralumFont", "Could not add it", e);
                 said = "That file couldn't be opened.";
@@ -81,11 +82,11 @@ public final class AddFontActivity extends Activity {
                 : "Added " + added.size() + " fonts. Tap one in the list to use it.";
     }
 
-    private String nameOf(Uri file) {
-        try (Cursor about = getContentResolver().query(file, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+    static String nameOf(Context context, Uri file, String otherwise) {
+        try (Cursor about = context.getContentResolver().query(file, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
             if (about != null && about.moveToFirst() && about.getString(0) != null) return about.getString(0);
         }
-        return file.getLastPathSegment() == null ? "Font" : file.getLastPathSegment();
+        return file.getLastPathSegment() == null ? otherwise : file.getLastPathSegment();
     }
 
     /** The names of what was added: the font itself, or every font in a zip. */

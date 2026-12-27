@@ -299,6 +299,7 @@ internal static class PlayersPages
         p.Switch("Queue Lobby Crash", () => Mods.crashLobby.Enabled, v => Mods.crashLobby.Enabled = v);
         p.Switch("Blackout", () => Mods.blackout.Enabled, v => Mods.blackout.Enabled = v);
         p.Action("Kick All Players", "Kick", PlayerTools.KickEveryone);
+        p.Action("Kill Host", "Kill", PlayerTools.KillHost);
         p.Action("Copy a Random Player", "Copy", PlayerTools.CopyRandom);
         p.Action("Deplete Hide and Seek Timer", "Deplete", PlayerTools.DepleteSeekTimer);
 

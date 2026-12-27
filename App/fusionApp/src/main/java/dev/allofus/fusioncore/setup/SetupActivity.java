@@ -98,8 +98,9 @@ public class SetupActivity extends AppCompatActivity {
     static final class Report {
         final List<Row> rows = new ArrayList<>();
         Next next = Next.START;
-        boolean updateGame, filesChanged, trouble, files, otherMods;
+        boolean updateGame, filesChanged, filesRemoved, trouble, files, otherMods;
         String account;
+        final List<File> ours = new ArrayList<>(), mods = new ArrayList<>();
 
         void add(Mark mark, String title, String text) {
             rows.add(new Row(mark, title, text));
@@ -116,11 +117,17 @@ public class SetupActivity extends AppCompatActivity {
     private TextView button;
     private ImageView trash;
     private Report report;
-    private boolean watchingCrashes;
+    private boolean watchingCrashes, renewed;
+    private Runnable accountWindow;     // shows it again, while it's open
+    private String modsSaid = "";
 
     private final ActivityResultLauncher<String[]> askStorage =
             registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), granted -> {
                 if (!canWrite()) open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+            });
+    private final ActivityResultLauncher<String[]> pickMod =
+            registerForActivityResult(new ActivityResultContracts.OpenDocument(), file -> {
+                if (file != null) addMod(file);
             });
     private final ActivityResultLauncher<String[]> askForGame =
             registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), granted -> launch());
@@ -141,6 +148,8 @@ public class SetupActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        renewed = false;
+        if (accountWindow != null) accountWindow.run();
         check(false);
     }
 
@@ -167,7 +176,25 @@ public class SetupActivity extends AppCompatActivity {
                 result.trouble = true;
             }
             runOnUiThread(() -> {
-                if (!isDestroyed()) show(result);
+                if (isDestroyed()) return;
+                show(result);
+                renew();
+            });
+        });
+    }
+
+    // After the check, so it never holds up the start. The game's own start waits for it.
+    private void renew() {
+        if (renewed || worker.isShutdown() || MicroG.account(this) == null) return;
+        renewed = true;
+        Account.Saved account = Account.read(Account.file(this));
+        if (account != null && account.minutes() >= MicroG.FRESH) return;
+        worker.execute(() -> {
+            MicroG.renew(this, MicroG.FRESH);
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                if (accountWindow != null) accountWindow.run();
+                check(false);
             });
         });
     }
@@ -246,17 +273,22 @@ public class SetupActivity extends AppCompatActivity {
 
         // The menu's files
         try (InputStream bundle = getAssets().open("hydralum.zip")) {
-            ModFiles.Placed placed = ModFiles.place(bepInEx, ModFiles.read(bundle), putBack);
+            List<ModFiles.Item> items = ModFiles.read(bundle);
+            ModFiles.Placed placed = ModFiles.place(bepInEx, items, putBack);
+            for (ModFiles.Item item : items) if (!placed.removed.contains(item.name())) r.ours.add(new File(bepInEx, item.path()));
+            r.mods.addAll(placed.otherFiles);
             ModFiles.fixConfig(new File(bepInEx, "config/BepInEx.cfg"));
-            r.filesChanged = !placed.changed.isEmpty();
+            r.filesChanged = !placed.changed.isEmpty() || !placed.removed.isEmpty();
+            r.filesRemoved = !placed.removed.isEmpty();
             r.files = true;
             r.otherMods = !placed.others.isEmpty();
-            String text = !placed.changed.isEmpty() ? "Changed by hand: " + String.join(", ", placed.changed)
+            String text = r.filesRemoved ? "Deleted: " + String.join(", ", placed.removed)
+                    : !placed.changed.isEmpty() ? "Changed by hand: " + String.join(", ", placed.changed)
                     : placed.written.isEmpty() ? "All " + placed.total + " are in place"
                     : placed.written.size() == placed.total ? "All " + placed.total + " installed"
                     : "Fixed " + String.join(", ", placed.written);
             if (!placed.setAside.isEmpty()) text += ". Moved extra copies out: " + String.join(", ", placed.setAside);
-            r.add(placed.changed.isEmpty() ? Mark.GOOD : Mark.WARN, "Menu files", text);
+            r.add(r.filesChanged ? Mark.WARN : Mark.GOOD, "Menu files", text);
             if (!placed.others.isEmpty()) r.add(Mark.WARN, "Other mods", String.join(", ", placed.others) + ". If something breaks, try without them.");
         }
 
@@ -288,6 +320,7 @@ public class SetupActivity extends AppCompatActivity {
             case PLUGIN_FAILED -> r.add(Mark.WARN, "Last start", last.plugin() + " didn't load. Share the report below.");
             case STOPPED -> r.add(Mark.WARN, "Last start", CrashDetector.OUT_OF_MEMORY.equals(ended)
                     ? "The phone ran out of memory, so Android closed the game before the menu loaded. Close your other apps and try again."
+                    : r.filesRemoved ? "The menu didn't load. You deleted some of its files."
                     : "It stopped before the menu loaded. Try once more, and if it happens again share the report below.");
             case NONE -> {
                 if (r.next == Next.START) r.add(Mark.WAIT, "First start", "");
@@ -434,7 +467,11 @@ public class SetupActivity extends AppCompatActivity {
 
     // ---- Signing in ----------------------------------------------------------------------------------
 
-    private static String accountState(Account.Saved account) {
+    private String accountState(Account.Saved account) {
+        if (MicroG.account(this) != null) {
+            return account != null && account.works() ? "Signed in. It renews by itself."
+                    : MicroG.wrong() == null ? "Renewing your sign-in..." : MicroG.wrong() + " Sign in again for free chat.";
+        }
         return account == null ? "Not signed in. Needed for free chat."
                 : !account.works() ? "Your sign-in has expired. Sign in again for free chat."
                 : "Signed in. Expires in " + account.minutes() + " min.";
@@ -453,19 +490,26 @@ public class SetupActivity extends AppCompatActivity {
             state.setTextColor(account == null ? TEXT : account.works() ? GOOD : WARN);
             email.setText(account == null ? "" : account.email());
             email.setVisibility(email.length() == 0 ? View.GONE : View.VISIBLE);
-            signOut.setVisibility(account == null ? View.GONE : View.VISIBLE);
+            signOut.setVisibility(account == null && MicroG.account(this) == null ? View.GONE : View.VISIBLE);
         };
         box.addView(state, wide());
         box.addView(email, wide());
+        TextView microG = button("Sign In with microG", RED, 14);
+        microG.setOnClickListener(v -> {
+            said.setText("");
+            MicroGActivity.open(this);
+        });
+        tall(box, microG);
         TextView steps = text("""
+                If microG doesn't work, use a link. It lasts an hour:
                 1. Tap Open Sign-In and sign in on Innersloth's site.
                 2. After signing in, do one of these:
                 \u2022 Copy the page's URL, come back and tap Paste & Save.
                 \u2022 Or tap Share in the browser's menu, then Hydralum.""", 14, MUTED, false);
-        steps.setPadding(0, dp(12), 0, dp(4));
+        steps.setPadding(0, dp(14), 0, dp(4));
         box.addView(steps, wide());
 
-        TextView site = button("Open Sign-In", CONTROL, 14), paste = button("Paste & Save", RED, 14);
+        TextView site = button("Open Sign-In", CONTROL, 14), paste = button("Paste & Save", CONTROL, 14);
         site.setOnClickListener(v -> {
             said.setText("");
             if (!open(new Intent(Intent.ACTION_VIEW, Uri.parse(Account.SIGN_IN)))) said.setText("No browser could be opened.");
@@ -473,6 +517,7 @@ public class SetupActivity extends AppCompatActivity {
         paste.setOnClickListener(v -> {
             try {
                 Account.save(file, takeCopied());
+                MicroG.forget(this);
                 said.setText("");
             } catch (Account.Refused | IOException e) {
                 said.setText(e.getMessage());
@@ -482,6 +527,7 @@ public class SetupActivity extends AppCompatActivity {
         });
         signOut.setOnClickListener(v -> {
             try {
+                MicroG.forget(this);
                 Account.signOut(file);
                 said.setText("");
             } catch (IOException e) {
@@ -490,12 +536,7 @@ public class SetupActivity extends AppCompatActivity {
             update.run();
             check(false);
         });
-        for (TextView view : new TextView[]{site, paste, signOut}) {
-            view.setMinHeight(dp(44));
-            LinearLayout.LayoutParams at = wide();
-            at.topMargin = dp(8);
-            box.addView(view, at);
-        }
+        for (TextView view : new TextView[]{site, paste, signOut}) tall(box, view);
         said.setPadding(0, dp(10), 0, 0);
         box.addView(said, wide());
         update.run();
@@ -504,7 +545,14 @@ public class SetupActivity extends AppCompatActivity {
         ScrollView fits = new ScrollView(this);         // only moves when it doesn't fit
         fits.setVerticalScrollBarEnabled(false);
         fits.addView(box);
-        new AlertDialog.Builder(this).setTitle("Innersloth Account").setView(fits).setPositiveButton("Close", null).show();
+        accountWindow = update;
+        new AlertDialog.Builder(this).setTitle("Innersloth Account").setView(fits).setPositiveButton("Close", null)
+                .setOnDismissListener(dialog -> accountWindow = null).show();
+    }
+
+    private void tall(LinearLayout box, TextView button) {
+        button.setMinHeight(dp(44));
+        box.addView(button, gap());
     }
 
     // Also clears it: whoever has that address can use the account.
@@ -516,6 +564,73 @@ public class SetupActivity extends AppCompatActivity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) board.clearPrimaryClip();
         else board.setPrimaryClip(ClipData.newPlainText("", ""));
         return text;
+    }
+
+    // ---- Mods ----------------------------------------------------------------------------------------
+
+    // The Mods tab in Edit Files shows these
+    List<File> mods(boolean ours) {
+        return report == null ? List.of() : ours ? report.ours : report.mods;
+    }
+
+    /** What happened with the last one that was added or deleted, or empty. */
+    String modsSaid() {
+        return modsSaid;
+    }
+
+    void pickMod() {
+        modsSaid = "";
+        try {
+            pickMod.launch(new String[]{"*/*"});        // phones don't know what a .dll is
+        } catch (ActivityNotFoundException e) {
+            modsSaid = "This phone has no app to pick files with.";
+            FilesDialog.showMods();
+        }
+    }
+
+    void removeMod(File mod) {
+        changeMods((bepInEx, ours) -> {
+            ModFiles.removeMod(bepInEx, ours, mod);
+            return "";
+        });
+    }
+
+    private void addMod(Uri file) {
+        changeMods((bepInEx, ours) -> {
+            try (InputStream in = getContentResolver().openInputStream(file)) {
+                if (in == null) throw new IOException("That file couldn't be opened.");
+                return "Added " + String.join(", ", ModFiles.addMod(bepInEx, ours, AddFontActivity.nameOf(this, file, "Mod.dll"), in))
+                        + ". It loads the next time you start the game.";
+            }
+        });
+    }
+
+    private interface Change {
+        String make(File bepInEx, List<ModFiles.Item> ours) throws IOException;
+    }
+
+    private void changeMods(Change change) {
+        worker.execute(() -> {
+            String said;
+            try (InputStream bundle = getAssets().open("hydralum.zip")) {
+                said = change.make(new File(Utilities.getExternalFusionCoreDirectory(GAME, null), "BepInEx"), ModFiles.read(bundle));
+            } catch (IOException | RuntimeException e) {
+                Log.e(TAG, "Could not change the mods", e);
+                said = e instanceof IOException && e.getMessage() != null ? e.getMessage() : "That didn't work.";
+            }
+            String message = said;
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                modsSaid = message;
+                check(false);
+            });
+        });
+    }
+
+    private LinearLayout.LayoutParams gap() {
+        LinearLayout.LayoutParams at = wide();
+        at.topMargin = dp(8);
+        return at;
     }
 
     // ---- Uninstalling --------------------------------------------------------------------------------
@@ -775,10 +890,14 @@ public class SetupActivity extends AppCompatActivity {
         }
 
         if (r.updateGame) small("Update Among Us", this::openStore);
-        if (r.filesChanged) small("Put the Menu's Own Files Back", () -> check(true));
+        if (r.filesChanged) small("Restore Hydralum Files", () -> check(true));
         if (r.trouble) small("Share Report", this::share);
-        if (r.files) small("Edit Files", () -> FilesDialog.open(this, ""));
+        if (r.files) small("Edit Files", () -> {
+            modsSaid = "";
+            FilesDialog.open(this, "");
+        });
 
+        FilesDialog.showMods();
         button.setText(r.next.label);
         button.setEnabled(r.next != Next.PHONE);
         button.setAlpha(button.isEnabled() ? 1f : 0.5f);

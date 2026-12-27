@@ -19,7 +19,7 @@ internal static class TouchExtras
             catch (Exception ex)
             {
                 noZoom = true;
-                Platform.LogError($"Zooming with two fingers doesn't work: {ex}");
+                Platform.LogError($"Zooming and teleporting with two fingers doesn't work: {ex}");
             }
         }
         Freecam();
@@ -37,6 +37,7 @@ internal static class TouchExtras
     {
         // Looked at all the time, so fingers that were already down when it's switched on aren't taken for new ones.
         float change = pinch.Look(Platform.Touches, free, WalkingFinger(), Time.unscaledTime, Screen.height * 0.03f);
+        if (pinch.Tapped is Vector2 tap) TeleportTo(tap);
         if (change == 1f || !Cheats.zoomOut || Camera.main == null || !HudManager.InstanceExists || HudManager.Instance.UICamera == null || SomethingOpen()) return;
         float now = Camera.main.orthographicSize, next = Mathf.Clamp(now * change, NormalZoom, FarthestZoom);
         if (Mathf.Abs(next - now) < 0.001f) return;
@@ -45,15 +46,25 @@ internal static class TouchExtras
         global::MalumMenu.Utils.AdjustResolution();
     }
 
+    // Teleport > To Where You Tap. On PC it's a right click, which a phone also sees when one finger walks and another
+    // presses a button, and when two start to zoom (InputGuard keeps that one from fingers).
+    private static void TeleportTo(Vector2 tap)
+    {
+        if (!Cheats.teleportCursor || PlayerControl.LocalPlayer == null || Camera.main == null || !HudManager.InstanceExists || SomethingOpen()) return;
+        global::MalumMenu.MalumTeleport.TeleportTo(Camera.main.ScreenToWorldPoint(tap), quick: true);
+    }
+
+    private static bool Wanted => Cheats.zoomOut || Cheats.teleportCursor;
+
     private static Il2CppReferenceArray<Collider2D> under;
 
     // Not on the menu or one of the game's buttons. Found the way the game's own joystick does it.
     private static bool IsFree(Fingers.Touch touch)
     {
-        if (!Cheats.zoomOut || Platform.Fingers.IsMenus(touch.Id)) return false;
+        if (!Wanted || Platform.Fingers.IsMenus(touch.Id)) return false;
         Camera camera = Camera.main;
         if (camera == null) return false;
-        under ??= new Il2CppReferenceArray<Collider2D>(20);
+        under ??= new Il2CppReferenceArray<Collider2D>(20L);      // a plain 20 would be taken for an address, and crash
         int found = Physics2D.OverlapPointNonAlloc(camera.ScreenToWorldPoint(touch.At), under, ~0);
         for (int i = 0; i < found; i++)
             if (under[i].GetComponent<PassiveButton>() != null || under[i].GetComponent<ButtonBehavior>() != null) return false;
@@ -62,7 +73,7 @@ internal static class TouchExtras
 
     private static int WalkingFinger()
     {
-        if (!Cheats.zoomOut || !HudManager.InstanceExists) return -1;
+        if (!Wanted || !HudManager.InstanceExists) return -1;
         VirtualJoystick stick = HudManager.Instance.joystick?.TryCast<VirtualJoystick>();
         return stick != null && stick.myController != null ? stick.myController.fingerId : -1;
     }

@@ -31,21 +31,33 @@ internal static class Platform
     private static ConfigEntry<bool> fontTrying;
     private static ConfigEntry<bool> rainbow, transparent, oldClear, rounded, oldPill, dtlsDone, offDone, autoLoadDone, findLag, highRefresh, turnedOnFps, otherSize;
     private static ConfigEntry<int> resolution, limitBefore, gameHeight;
-    private static ConfigEntry<string> nameBefore, killText;
+    private static ConfigEntry<string> nameBefore, buttonFont;
+    private static ConfigEntry<bool> buttonFontTrying;
+    private static ConfigEntry<string>[] buttonTexts;
 
     // Your own name, kept while an invisible one is on so it can be put back
     internal static string NameBefore { get => nameBefore.Value; set => nameBefore.Value = value; }
 
-    internal static string KillText { get => killText.Value ?? ""; set => killText.Value = value; }
+    // Your own words on the game's buttons, in the order of GameButtons.All
+    internal static string ButtonText(int i) => buttonTexts[i].Value ?? "";
+    internal static void SetButtonText(int i, string text) { buttonTexts[i].Value = text; AnyButtonText = HasButtonText(); }
+    internal static bool AnyButtonText { get; private set; }
+    private static bool HasButtonText() => buttonTexts.Any(t => !string.IsNullOrWhiteSpace(t.Value));
+
+    internal static string ButtonFont { get => buttonFont.Value ?? ""; set => buttonFont.Value = value; }
+    internal static bool ButtonFontTrying { get => buttonFontTrying.Value; set => buttonFontTrying.Value = value; }
 
     private static ConfigFile file;
-    internal static void ReadAgain() => file.Reload();
+    internal static void ReadAgain() { file.Reload(); AnyButtonText = HasButtonText(); }
 
     internal static void Bind(ConfigFile config)
     {
         file = config;
         nameBefore = config.Bind("Name", "Before", "", "Your name from before Invisible Name was used");
-        killText = config.Bind("Game", "KillButtonText", "", "Your own word on the KILL button, or empty for the game's");
+        buttonTexts = GameButtons.All.Select(b => config.Bind("Game", b.Name.Replace(" ", "") + "ButtonText", "", $"Your own word where a button of the game says {b.Name}, or empty for the game's")).ToArray();
+        AnyButtonText = HasButtonText();
+        buttonFont = config.Bind("Game", "ButtonFont", "", "The font on the game's buttons, named like the menu's (see Font), or empty for the game's own");
+        buttonFontTrying = config.Bind("Game", "ButtonFontTrying", false, "On while that font is loaded, so one that stops the game isn't tried again (filled in by the menu)");
         size = config.Bind("Menu", "Size", 0.72f, new ConfigDescription("How big the menu is drawn", new AcceptableValueRange<float>(0.45f, 1.14f)));
         textSize = config.Bind("Menu", "TextSize", 1f, new ConfigDescription("How big the text is, on top of Size", new AcceptableValueRange<float>(0.7f, 1.6f)));
         fontName = config.Bind("Menu", "Font", "", "This menu's font: Minecraft or another one that comes with it, the name of a file in config/Hydralum/Fonts, or empty for the game's own");

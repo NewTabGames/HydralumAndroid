@@ -6,11 +6,12 @@
 //
 //   EOSManager.OnGoogleAuthenticated -> PlayGamesPlatform.GetIdToken() -> ConnectInterface.Login(GoogleIdToken)
 //
-// Here the player signs in themselves on Innersloth's official site (accounts.innersloth.com), copies the
+// The player signs in with microG (the app's MicroG.java), which renews it by itself. Or, when that doesn't work on their
+// phone, they sign in themselves on Innersloth's official site (accounts.innersloth.com), copies the
 // page address they land on (it carries their Google ID token, issued through Innersloth's own sign-in),
 // and pastes it into the Account panel. A postfix on PlayGamesPlatform.GetIdToken then hands that token to
 // the game's normal login, so the player is on their real account with their account's normal permissions.
-// Nothing is spoofed: the token is the player's own, from Innersloth's sign-in.
+// Either way the token is the player's own, for their own account.
 //
 // The token is a short-lived (about 1 hour) Google ID token. It's kept only in the app's private storage
 // (the app's setup screen, Account.java, saves it to the same file), never on shared storage, and never logged.
@@ -43,12 +44,16 @@ internal static class AccountLogin
     private static long nextLook;
     private static DateTime seen;         // when the file in use was written
     private static bool used, pasted;      // since the game was started
+    private static bool microG;            // the app renews it
 
     // The app says where. Older versions of it don't.
     private static string StorePath =>
         Environment.GetEnvironmentVariable("HYDRALUM_ACCOUNT") is { Length: > 0 } path ? path : OldStorePath;
     private static string OldStorePath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "hydralum-account.txt");
+
+    // The app writes it while microG is in use (MicroG.java).
+    private static string MicroGPath => Path.Combine(Path.GetDirectoryName(StorePath), "hydralum-microg.txt");
 
     // Owner plugin only (one hook per game).
     internal static void Install()
@@ -89,9 +94,12 @@ internal static class AccountLogin
     // One line for the touch menu's sign-in row.
     internal static string Note
         => !HasToken ? "Not signed in. Needed for free chat."
+            : !HasUsableToken && MicroG ? "microG couldn't renew your sign-in. Sign in again for free chat."
             : !HasUsableToken ? "Your sign-in has expired. Sign in again for free chat."
             : pasted && !used ? "Saved. Restart the game to use it."
+            : MicroG ? "Signed in. It renews by itself."
             : $"Signed in. Expires in {(int)Remaining.TotalMinutes} min.";
+    internal static bool MicroG { get { Load(); return microG; } }
 
     internal static bool AudienceMatches => audience == GameClientId;
 
@@ -122,7 +130,8 @@ internal static class AccountLogin
         if (!TryParse(jwt, out long exp, out string aud, out string mail, out string error)) return error;
         if (DateTimeOffset.FromUnixTimeSeconds(exp) <= DateTimeOffset.UtcNow.AddSeconds(60)) return "That sign-in has already expired. Sign in again and paste the new link.";
 
-        token = jwt; expiresUnix = exp; audience = aud; email = mail; pasted = true;
+        token = jwt; expiresUnix = exp; audience = aud; email = mail; pasted = true; used = false;
+        StopMicroG();
         Save();
         return null;
     }
@@ -131,7 +140,16 @@ internal static class AccountLogin
     {
         token = null; expiresUnix = 0; audience = ""; email = "";
         seen = default;
+        StopMicroG();
         try { if (File.Exists(StorePath)) File.Delete(StorePath); } catch { }
+    }
+
+    // Otherwise the app would put its own sign-in back.
+    private static void StopMicroG()
+    {
+        microG = false;
+        try { File.Delete(MicroGPath); }
+        catch (Exception ex) { AndroidBoot.Log.LogWarning($"Could not turn microG off: {ex.Message}"); }
     }
 
     private static void Load()
@@ -140,20 +158,23 @@ internal static class AccountLogin
         nextLook = Environment.TickCount64 + 1000;
         try
         {
-            // The app can save a new one while the game is open (shared from the browser)
+            microG = File.Exists(MicroGPath);
+            // The app can save a new one while the game is open (renewed by microG, or shared from the browser)
             DateTime written = File.Exists(StorePath) ? File.GetLastWriteTimeUtc(StorePath) : default;
             if (loaded && written == seen) return;
             bool again = loaded;
+            string before = email;
             loaded = true;
             seen = written;
             token = null; expiresUnix = 0; audience = ""; email = "";
             if (written == default) return;
-            if (again) { pasted = true; used = false; }
             string jwt = File.ReadAllText(StorePath).Trim();
             if (TryParse(jwt, out long exp, out string aud, out string mail, out _))
             {
                 token = jwt; expiresUnix = exp; audience = aud; email = mail;
             }
+            // Renewing the account the game already uses needs no restart
+            if (again && !(used && microG && email == before)) { pasted = true; used = false; }
         }
         catch (Exception ex)
         {
@@ -287,9 +308,25 @@ internal static class AccountPanel
     }
 
     private const string Steps =
-        "1. Tap Open Sign-In and sign in on Innersloth's site.\n" +
-        "2. After signing in, copy the page's URL and tap Paste & Save here, or tap Share in the browser's menu, then Hydralum.\n" +
-        "3. Tap Close Game, then start it again from the Hydralum app.";
+        "1. Tap Sign In with microG and pick your Google account. It renews by itself.\n" +
+        "2. Tap Close Game, then start it again from the Hydralum app.\n\n" +
+        "If microG doesn't work, use a link. It lasts an hour: tap Open Sign-In and sign in. Then copy the page's URL and tap Paste & Save, or tap Share in the browser's menu, then Hydralum.";
+
+    // The app's own window (MicroGActivity.java), over the game.
+    private static string OpenMicroG()
+    {
+        try
+        {
+            var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+            new AndroidJavaClass("dev.allofus.fusioncore.setup.MicroGActivity").CallStatic("open", player.GetStatic<AndroidJavaObject>("currentActivity"));
+            return "After signing in, tap Close Game, then start it again from the Hydralum app.";
+        }
+        catch (Exception ex)
+        {
+            AndroidBoot.Log.LogWarning($"Opening microG: {ex.Message}");
+            return "microG couldn't be opened. Use a link instead.";
+        }
+    }
 
     internal static void Draw(float u)
     {
@@ -298,10 +335,11 @@ internal static class AccountPanel
         // Status line.
         string state; Color stateColor;
         if (!AccountLogin.HasToken) { state = "Not signed in. The game is using a guest account (quick chat only)."; stateColor = Warn; }
+        else if (!AccountLogin.HasUsableToken && AccountLogin.MicroG) { state = "microG couldn't renew your sign-in. Try it again, or use a link."; stateColor = Warn; }
         else if (!AccountLogin.HasUsableToken) { state = "Your sign-in has expired. Sign in again and paste the new link."; stateColor = Warn; }
         else
         {
-            state = $"Signed in{(AccountLogin.Email.Length > 0 ? " as " + AccountLogin.Email : "")}. Expires in {Math.Max(0, (int)AccountLogin.Remaining.TotalMinutes)} min.";
+            state = $"Signed in{(AccountLogin.Email.Length > 0 ? " as " + AccountLogin.Email : "")}. {(AccountLogin.MicroG ? "It renews by itself." : $"Expires in {Math.Max(0, (int)AccountLogin.Remaining.TotalMinutes)} min.")}";
             stateColor = Good;
             if (!AccountLogin.AudienceMatches) { state += " This token wasn't issued for Among Us, so the game may reject it."; stateColor = Warn; }
         }
@@ -317,7 +355,7 @@ internal static class AccountPanel
             stateHeight = stateStyle.CalcHeight(new GUIContent(state), room);
             stepsHeight = body.CalcHeight(new GUIContent(Steps), room);
             statusHeight = Mathf.Max(u * 0.8f, body.CalcHeight(new GUIContent(status), room));
-            h = u * 4.6f + stateHeight + stepsHeight + statusHeight;
+            h = u * 5.9f + stateHeight + stepsHeight + statusHeight;
             if (h <= Screen.height * 0.96f || u < 20f) break;
             u *= 0.94f;
         }
@@ -346,6 +384,10 @@ internal static class AccountPanel
         y += stepsHeight + u * 0.25f;
 
         float gap = u * 0.3f, bw = (cw - gap) / 2f, bh = u * 1.0f;
+        var main = new GUIStyle(button);
+        main.normal.background = main.hover.background = Solid(ref btnActiveTex, ButtonActive);
+        if (Button(new Rect(x, y, cw, bh), "Sign In with microG", main)) status = OpenMicroG();
+        y += bh + gap;
         if (Button(new Rect(x, y, bw, bh), "Open Sign-In", button))
         {
             Application.OpenURL(AccountLogin.SignInUrl);
@@ -362,7 +404,7 @@ internal static class AccountPanel
         if (Button(new Rect(x, y, bw, bh), "Close Game", button))
         {
             if (AccountLogin.HasUsableToken) Application.Quit();
-            else status = "Save a sign-in first (Paste & Save).";
+            else status = "Sign in first.";
         }
         if (Button(new Rect(x + bw + gap, y, bw, bh), "Sign Out", button))
         {

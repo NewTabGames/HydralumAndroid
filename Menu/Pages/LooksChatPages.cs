@@ -76,7 +76,7 @@ internal static class LooksChatPages
         p.Heading("Version");
         p.Switch("Version Spoofing", () => Mods.spoofVersion.Enabled, v => Mods.spoofVersion.Enabled = v);
         p.Link("Spoofed Version", VersionPage, VersionName);
-        p.Switch("Use Modded Protocol", () => Mods.spoofVersion.UseModdedProtocol, v => Mods.spoofVersion.UseModdedProtocol = v);
+        p.Switch("Use Modded Protocol 25+", () => Mods.spoofVersion.UseModdedProtocol, v => Mods.spoofVersion.UseModdedProtocol = v);
         p.Link("Spoof Mod Registration", ModRegPage, () => System.Array.Find(ModRegs, m => m.guid == (CurrentModRegistration.ModRegistrationGuidString ?? "")).name ?? "None");
 
         p.Heading("Level");

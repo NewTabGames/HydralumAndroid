@@ -17,6 +17,7 @@ internal static class InputGuard
     {
         Patch(harmony, AccessTools.Method(typeof(MalumGuard), "ComputeOverMenu"), "game buttons", postfix: nameof(OverMenu));
         Patch(harmony, AccessTools.Method(typeof(global::MalumMenu.MalumESP), nameof(global::MalumMenu.MalumESP.IsMouseOverActiveMenuGUI)), "map and vent taps", postfix: nameof(OverMenuNow));
+        Patch(harmony, AccessTools.Method(typeof(global::MalumMenu.MalumCheats), nameof(global::MalumMenu.MalumCheats.TeleportCursorCheat)), "teleport taps", prefix: nameof(TeleportPrefix));
         Patch(harmony, AccessTools.Method(typeof(VirtualJoystick), nameof(VirtualJoystick.FixedUpdate)), "joystick", prefix: nameof(StickPrefix), postfix: nameof(StickPostfix));
         Patch(harmony, AccessTools.Method(typeof(ScreenJoystick), nameof(ScreenJoystick.FixedUpdate)), "touch joystick", prefix: nameof(TouchStickPrefix), postfix: nameof(TouchStickPostfix));
     }
@@ -74,6 +75,9 @@ internal static class InputGuard
     {
         if (!__result) __result = SignIn.IsOpen || OldMenus.ButtonsCover(new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y)) || MenuPlugin.Window.Covers(Input.mousePosition) || FingerOnMenu;
     }
+
+    // Only for a mouse; TouchExtras does it for fingers.
+    private static bool TeleportPrefix() => !Platform.Fingers.Any;
 
     // Only for a mouse. Fingers are told apart after the joystick has picked one.
     private static bool Blocked => !Platform.Fingers.Any && Input.GetMouseButton(0) && MalumGuard.ShouldBlock();

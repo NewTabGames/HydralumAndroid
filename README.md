@@ -25,7 +25,19 @@ To update, install the new APK over the old one.
 
 ### Free Chat
 
-1. In Hydralum, before you start the game, tap **Sign In**, then **Open Sign-In**, and sign in.
+Before you start the game, open Hydralum and tap **Sign In**.
+
+**With microG (stays signed in):**
+
+1. Tap **Sign In with microG**. If you don't have microG yet, Hydralum opens [the page to get it](https://morphe.software/microg). Install it, then tap the button again.
+2. Pick your Google account.
+3. Start the game.
+
+microG is a separate app that isn't made by us. Your Google account is signed in there, not in Hydralum. The official microG doesn't work for this.
+
+**With a link (if microG doesn't work on your phone):**
+
+1. Tap **Open Sign-In**, and sign in.
 2. After signing in, do one of these:
    - Copy the page's URL, go back to Hydralum and tap **Paste & Save**.
    - Or tap **Share** in the browser's menu, then **Hydralum**.
@@ -33,7 +45,7 @@ To update, install the new APK over the old one.
 
 Never send that URL to anyone, it can let people into your account.
 
-A sign-in lasts about an hour. Hydralum shows when you need a new one.
+A link lasts about an hour. Hydralum shows when you need a new one.
 
 ## Building from Source
 

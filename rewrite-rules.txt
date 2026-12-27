@@ -19,6 +19,9 @@ if (data != null && data.IsDead && !PlayerControl.LocalPlayer.Data.IsDead)	if (d
 Hydralum v{PresenceTracker.CurrentHydralumVersion}	{HydralumAndroidBrand.Name} v{HydralumAndroidBrand.Version}
 <b>Hydralum</b> v{PresenceTracker.CurrentHydralumVersion}	<b>{HydralumAndroidBrand.Name}</b> v{HydralumAndroidBrand.Version}
 
+# Info tabs of both windows (PC Version menu type): the same thank-you line as the touch menu's Info page.
+DrawCredit("Hydra", "by MrDiamond64", HydraUrl, HydraDiscordUrl);	DrawCredit("Hydra", "by MrDiamond64", HydraUrl, HydraDiscordUrl); GUILayout.Space(8); GUILayout.Label("Thanks to Seeker for helping me test the menu!");
+
 # Malum Self tab: the "(Requires Impostor)" note beside Murder Myself is clipped in the narrower Android column.
 # Put it on its own line under the button.
 GUILayout.Label("<size=11><color=#888888>(Requires Impostor)</color></size>", NoWrapLabel(), GUILayout.Height(24));	GUILayout.EndHorizontal(); GUILayout.Label("<size=11><color=#888888>(Requires Impostor)</color></size>"); GUILayout.BeginHorizontal();
@@ -38,7 +41,11 @@ GUILayout.Label(badge, _badgeStyle, GUILayout.Width(58));	GUILayout.Label(badge,
 # full-screen dimmer is drawn as a solid GUI.Box instead (Shared/AndroidCompat.cs). Same line in Hydra and Malum.
 # The touch menu has its own version of this screen (Menu/Ui/UpdateScreen.cs); once that shows, this one stays off.
 if (!isOutdated) return;	if (!isOutdated || HydralumAndroidBrand.UpdateShown) return;
-GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);	HydralumAndroidGui.FillScreen();
+GUI.Box(new Rect(0, 0, Screen.width, Screen.height), GUIContent.none, _lockoutDimStyle);	HydralumAndroidGui.FillScreen();
+
+# Streamer Mode only works on Windows (it hides the menus with a Windows overlay), so its part of the game isn't made.
+StreamerMode.Instance = AddComponent<StreamerMode>();	// Windows only
+StreamerMode.Instance.enabled = false;   // only while it's on	// Windows only
 
 # Force DTLS is on by default, like the other protections.
 public ForceDTLs() : base("ForceDTLs") { }	public ForceDTLs() : base("ForceDTLs") { base.Enabled = true; }
