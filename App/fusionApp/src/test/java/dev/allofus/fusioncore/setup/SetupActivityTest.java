@@ -904,6 +904,28 @@ public class SetupActivityTest {
         assertTrue(away(() -> MicroG.renew(app, MicroG.FRESH)));
         assertFalse(Account.file(app).exists());
     }
+    @Test public void theGameOnlyWaitsForMicroGWhenItHasTo() throws Exception {
+        FakeMicroG fake = microG("app.morphe.android.gms");
+        MicroG.use(app, "me@example.com");
+        String good = token(58, "");
+        for (String had : new String[]{token(20, ""), token(10, ""), null}) {
+            boolean waits = had == null || Account.check(had).minutes() < MicroG.LOW;
+            if (had == null) Account.signOut(Account.file(app));
+            else Account.save(Account.file(app), had);
+            var answer = new java.util.concurrent.CountDownLatch(1);
+            fake.gives("authtoken", good).whenAsked = () -> { try { answer.await(); } catch (InterruptedException e) { throw new IllegalStateException(e); } };
+            int before = fake.asked.size();
+            Thread first = MicroG.prepare(app);
+            until(() -> fake.asked.size() > before);        // microG is slow from here
+            Thread game = new Thread(() -> { try { MicroG.await(app, first); } catch (InterruptedException ignored) { } });
+            game.start();
+            game.join(waits ? 300 : 3000);
+            assertEquals(waits, game.isAlive());
+            answer.countDown();
+            until(() -> !game.isAlive() && !first.isAlive());
+            assertEquals("it's renewed either way", good, saved());
+        }
+    }
     @Test public void withoutMicroGItSaysWhereToGetIt() throws Exception {
         AllFiles.on = (true);
         game("2026.12.1", "arm64");

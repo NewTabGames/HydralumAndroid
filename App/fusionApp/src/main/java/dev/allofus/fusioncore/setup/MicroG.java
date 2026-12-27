@@ -221,11 +221,17 @@ public final class MicroG {
         keeper.start();
     }
 
-    /** Before the game starts, so it has a sign-in that lasts. The game starts without one if this takes too long. */
+    /** Before the game starts, so it has a sign-in that lasts. */
     public static Thread prepare(Context context) {
         Thread one = new Thread(() -> renew(context, FRESH), "hydralum-sign-in-first");
         one.setDaemon(true);
         one.start();
         return one;
+    }
+
+    /** Only when the saved sign-in is almost over. The game starts without one if this takes too long. */
+    public static void await(Context context, Thread one) throws InterruptedException {
+        Account.Saved saved = Account.read(Account.file(context));
+        if (saved == null || saved.minutes() < LOW) one.join(12_000);
     }
 }

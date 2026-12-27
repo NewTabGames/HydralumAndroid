@@ -281,7 +281,7 @@ public class BootstrapActivity extends AppCompatActivity {
         try {
             setPhaseStatus(getString(R.string.bootstrap_status_launching));
             initializeFusion(config);
-            signIn.join(12_000);
+            dev.allofus.fusioncore.setup.MicroG.await(this, signIn);
             dev.allofus.fusioncore.setup.MicroG.keepSignedIn(this);
 
             runOnMainThread(() -> {
