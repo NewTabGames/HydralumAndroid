@@ -30,7 +30,7 @@ public class HydralumAndroidFixesPatcher : BasePatcher
     {
         Logger = Log;
         WritableHome.Ensure(Log);
-        TranslatedModules.InstallMonoModPlatform(Log);
+        MonoModPlatform.Install(Log);
         try
         {
             var harmony = new Harmony("hydralum.android.fixes");
@@ -54,7 +54,7 @@ public class HydralumAndroidFixesPatcher : BasePatcher
 // .NET's Process.Modules and MonoMod's own /proc/self/maps parser only list executable mappings, so
 // MonoMod (Harmony) can't find libclrjit.so and Il2CppInterop can't find libil2cpp.so.
 // Fix for MonoMod: before anything uses Harmony, install MonoMod's platform triple ourselves, with a system
-// layer whose module list doesn't require the executable bit. On a real ARM phone this is skipped.
+// layer whose module list doesn't require the executable bit (TranslatorSystem). A real ARM phone keeps the normal one.
 internal static class TranslatedModules
 {
     internal static bool IsTranslated()
@@ -62,23 +62,64 @@ internal static class TranslatedModules
         var jit = Maps.Regions().Where(m => System.IO.Path.GetFileName(m.path) == "libclrjit.so").ToList();
         return jit.Count > 0 && !jit.Any(m => m.perms.Contains('x'));
     }
+}
 
-    internal static void InstallMonoModPlatform(ManualLogSource log)
+// The same steps as MonoMod's own PlatformTriple.CreateCurrent, with our two changes. If this fails, MonoMod does it itself.
+internal static class MonoModPlatform
+{
+    internal static void Install(ManualLogSource log)
     {
         try
         {
-            if (!IsTranslated()) return;
+            bool translated = TranslatedModules.IsTranslated();
             var inner = MonoMod.Core.Platforms.PlatformTriple.CreateCurrentSystem();
-            var system = new TranslatorSystem(inner);
+            MonoMod.Core.Platforms.ISystem system = translated ? new TranslatorSystem(inner) : inner;
             var arch = MonoMod.Core.Platforms.PlatformTriple.CreateCurrentArchitecture(system);
+            HelperFile.Make(inner, arch, log);
             var runtime = MonoMod.Core.Platforms.PlatformTriple.CreateCurrentRuntime(system, arch);
             var triple = new MonoMod.Core.Platforms.PlatformTriple(arch, system, runtime);
             MonoMod.Core.Platforms.PlatformTriple.SetPlatformTriple(triple);
-            log?.LogInfo($"ARM translator detected: installed MonoMod platform ({arch.GetType().Name}, {inner.GetType().Name}, {runtime.GetType().Name}) with a module list that ignores the executable bit");
+            log?.LogInfo($"Installed MonoMod platform ({arch.GetType().Name}, {inner.GetType().Name}, {runtime.GetType().Name})"
+                + (translated ? " with a module list that ignores the executable bit: ARM translator detected" : ""));
         }
         catch (Exception ex)
         {
-            log?.LogError($"Could not install MonoMod platform for the ARM translator: {ex}");
+            log?.LogError($"Could not install MonoMod platform: {ex}");
+        }
+    }
+}
+
+// MonoMod writes a small library to a file and loads it, once per start. It closes that file twice (PosixNativeLibraryDrop:
+// the FileStream already did). When another thread opens something in between, the second close takes that one's number,
+// and Android stops the game: "fdsan: attempted to close file descriptor". So it's made here, before MonoMod needs it.
+internal static class HelperFile
+{
+    internal static bool Make(MonoMod.Core.Platforms.ISystem system, MonoMod.Core.Platforms.IArchitecture arch, ManualLogSource log)
+    {
+        string file = null;
+        try
+        {
+            const BindingFlags any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+            Type type = system.GetType();
+            FieldInfo kept = type.GetField("lazyNativeExceptionHelper", any) ?? throw new MissingFieldException(type.Name, "lazyNativeExceptionHelper");
+            MethodInfo load = type.GetNestedType("ClearCacheExHelper", any)?.GetMethod("CreateHelper", any) ?? throw new MissingMethodException(type.Name, "CreateHelper");
+
+            string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), ".cache");
+            Directory.CreateDirectory(folder);
+            file = Path.Combine(folder, $"mm-exhelper.so.{Guid.NewGuid():N}");
+            using (Stream from = type.Assembly.GetManifestResourceStream("exhelper_android_arm64.so") ?? throw new FileNotFoundException("exhelper_android_arm64.so"))
+            using (var to = new FileStream(file, FileMode.CreateNew, FileAccess.Write))
+                from.CopyTo(to);
+
+            kept.SetValue(system, load.Invoke(null, new object[] { arch, file, true }));    // true: deletes the file once it's loaded
+            log?.LogInfo("MonoMod helper loaded");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            try { if (file != null) File.Delete(file); } catch { }
+            log?.LogWarning($"Could not make MonoMod's helper, so it makes its own: {(ex as TargetInvocationException)?.InnerException ?? ex}");
+            return false;
         }
     }
 }
