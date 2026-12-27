@@ -112,6 +112,8 @@ public class SetupActivity extends AppCompatActivity {
         }
     }
 
+    // Android can close this screen and open it again while the old one is still working on the same files
+    private static final Object FILES = new Object();
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private FitPage page;
     private TextView button;
@@ -168,7 +170,10 @@ public class SetupActivity extends AppCompatActivity {
         worker.execute(() -> {
             Report result = new Report();
             try {
-                run(result, putBack);
+                synchronized (FILES) {
+                    if (worker.isShutdown()) return;
+                    run(result, putBack);
+                }
             } catch (Throwable t) {
                 Log.e(TAG, "Check failed", t);
                 result.add(Mark.BAD, "Something went wrong", String.valueOf(t.getMessage() != null ? t.getMessage() : t));
@@ -613,7 +618,9 @@ public class SetupActivity extends AppCompatActivity {
         worker.execute(() -> {
             String said;
             try (InputStream bundle = getAssets().open("hydralum.zip")) {
-                said = change.make(new File(Utilities.getExternalFusionCoreDirectory(GAME, null), "BepInEx"), ModFiles.read(bundle));
+                synchronized (FILES) {
+                    said = change.make(new File(Utilities.getExternalFusionCoreDirectory(GAME, null), "BepInEx"), ModFiles.read(bundle));
+                }
             } catch (IOException | RuntimeException e) {
                 Log.e(TAG, "Could not change the mods", e);
                 said = e instanceof IOException && e.getMessage() != null ? e.getMessage() : "That didn't work.";
@@ -695,10 +702,12 @@ public class SetupActivity extends AppCompatActivity {
                     items = ModFiles.read(in);
                 }
                 File folder = Utilities.getExternalFusionCoreDirectory(GAME, null), all = folder.getParentFile();
-                ModFiles.remove(folder, items, keepSettings);
-                File[] logs = all.listFiles((dir, name) -> name.startsWith("java_crash_") || name.startsWith("exit_info_"));
-                if (logs != null) for (File log : logs) log.delete();
-                all.delete();       // only works when it's empty
+                synchronized (FILES) {
+                    ModFiles.remove(folder, items, keepSettings);
+                    File[] logs = all.listFiles((dir, name) -> name.startsWith("java_crash_") || name.startsWith("exit_info_"));
+                    if (logs != null) for (File log : logs) log.delete();
+                    all.delete();       // only works when it's empty
+                }
             } catch (Exception e) {
                 Log.e(TAG, "Uninstall cleanup failed", e);
                 problem = String.valueOf(e.getMessage());

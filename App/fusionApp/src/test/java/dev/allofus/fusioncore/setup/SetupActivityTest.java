@@ -773,12 +773,24 @@ public class SetupActivityTest {
         }
         assertEquals(other, Files.readString(file.toPath()));
     }
+    @Test public void openedAgainWhileTheOldOneIsBusy() throws Exception {
+        AllFiles.on = (true);
+        game("2026.12.1", "arm64");
+        for (int i = 0; i < 10; i++) {
+            Robolectric.buildActivity(SetupActivity.class).setup().pause().stop().destroy();
+            open();
+            has("Start Among Us");
+            assertNull(find("Something went wrong"));
+            for (File one : new File(bepInEx, "plugins").listFiles()) Files.write(one.toPath(), new byte[i]);      // broken, so the next one fixes them
+            screen.pause().stop().destroy();
+        }
+    }
     @Test public void sharedSignInIsShownInTheApp() throws Exception {
         AllFiles.on = (true);
         game("2026.12.1", "arm64");
         for (String wrong : new String[]{"", "That address has no sign-in in it."}) {
-            var one = org.robolectric.Robolectric.buildActivity(SetupActivity.class, new Intent().putExtra(SetupActivity.EXTRA_ACCOUNT, wrong)).setup();
-            shadowOf(Looper.getMainLooper()).idle();
+            var one = screen = Robolectric.buildActivity(SetupActivity.class, new Intent().putExtra(SetupActivity.EXTRA_ACCOUNT, wrong)).setup();
+            settle();       // or its check gets in the way of the next test
             var dialog = ShadowAlertDialog.getLatestAlertDialog();
             assertTrue(dialog.isShowing());
             assertNotNull(find(dialog.getWindow().getDecorView(), "Or tap Share in the browser's menu, then Hydralum."));
