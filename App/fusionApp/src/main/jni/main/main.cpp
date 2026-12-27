@@ -3,6 +3,7 @@
 #include <string>
 #include <cstdlib>
 #include <android/log.h>
+#include <android/api-level.h>
 
 #define LOG_TAG "LibMain"
 #define LOGI(fmt, ...) \
@@ -101,6 +102,11 @@ static bool preload_dotnet_runtime_libraries()
 
 static void *resolve_or_load_fusion_handle()
 {
+    // Functions Android 11 added, which patching needs (see unwind/unwind.cpp)
+    if (android_get_device_api_level() < __ANDROID_API_R__) {
+        preload_sibling_library("libunwind-compat.so");
+    }
+
     dlerror();
     void *fusionHandle = dlopen("libfusion.so", RTLD_NOW | RTLD_NOLOAD);
     if (fusionHandle) {
