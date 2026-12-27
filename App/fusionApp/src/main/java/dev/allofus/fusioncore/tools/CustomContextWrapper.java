@@ -10,6 +10,7 @@ import android.content.res.AssetManager;
 import android.os.Build;
 import android.util.Log;
 import android.view.Display;
+import android.view.WindowManager;
 
 
 import org.jetbrains.annotations.Nullable;
@@ -143,7 +144,8 @@ public class CustomContextWrapper extends ContextWrapper {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             return this.fusionContext.getDisplay();
         }
-        return null;
+        // Android 8 asks for this when the screen turns, and crashes if there is none
+        return ((WindowManager) this.fusionContext.getSystemService(WINDOW_SERVICE)).getDefaultDisplay();
     }
 
     @Override

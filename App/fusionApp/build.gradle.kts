@@ -73,8 +73,8 @@ android {
         minSdk = 26
         targetSdk = 36
         applicationId = "com.newtabgames.hydralum"     // never change it: phones would see a different app
-        versionCode = 41
-        versionName = "1.1.1"
+        versionCode = 42
+        versionName = "1.1.2"
         buildConfigField("String", "GAME_VERSION", "\"2026.12.1\"")     // the Among Us version the menu is built for
         ndk {
             abiFilters.add("arm64-v8a")
