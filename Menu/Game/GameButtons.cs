@@ -27,6 +27,7 @@ internal static class GameButtons
         ("Door Log", "Buttons", new[] { StringNames.DoorlogLabel }),
         ("Vitals", "Buttons", new[] { StringNames.VitalsLabel, StringNames.VitalsAbility }),
         ("Wardrobe", "Buttons", new[] { StringNames.Wardrobe }),
+        ("Chat Send", "Buttons", new[] { StringNames.Send }),
         ("Shift", "Roles", new[] { StringNames.ShapeshiftAbility }),
         ("Unshift", "Roles", new[] { StringNames.ShapeshiftAbilityUndo }),
         ("Vanish", "Roles", new[] { StringNames.PhantomAbility }),
@@ -38,14 +39,24 @@ internal static class GameButtons
         ("Notes", "Roles", new[] { StringNames.DetectiveAbilityNotes }),
         ("Protect", "Roles", new[] { StringNames.ProtectAbility }),
         ("Haunt", "Roles", new[] { StringNames.HauntAbilityName }),
-        ("Message", "Roles", new[] { StringNames.SpiritGuideAbility }),
-        ("Send", "Roles", new[] { StringNames.SpiritGuideAbilitySend }),
-        ("Refresh", "Roles", new[] { StringNames.SpiritGuideAbilityRefresh }),
-        ("Cancel", "Roles", new[] { StringNames.SpiritGuideAbilityCancel }),
+        ("Influencer Message", "Roles", new[] { StringNames.SpiritGuideAbility }),
+        ("Influencer Send", "Roles", new[] { StringNames.SpiritGuideAbilitySend }),
+        ("Influencer Refresh", "Roles", new[] { StringNames.SpiritGuideAbilityRefresh }),
+        ("Influencer Cancel", "Roles", new[] { StringNames.SpiritGuideAbilityCancel }),
     };
 
     // Buttons that only ever say one thing, for when the game calls it something else than expected
-    private const int Kill = 0, Report = 2, Sabotage = 3, Vent = 4, Pet = 5, Admin = 7, Any = -1;
+    private const int Kill = 0, Report = 2, Sabotage = 3, Vent = 4, Pet = 5, Admin = 7, ChatSend = 12, Any = -1;
+
+    // In the settings file. The Influencer's were saved without the role's name first, and words from then are kept.
+    internal static string Key(int i) => All[i].Name.Replace("Influencer ", "").Replace(" ", "");
+
+    // For Malum's window, which has a list of its own
+    internal static string Word(string name) => Array.FindIndex(All, b => b.Name == name) is >= 0 and var i ? Platform.ButtonText(i) : "";
+    internal static void SetWord(string name, string word)
+    {
+        if (Array.FindIndex(All, b => b.Name == name) is >= 0 and var i) Platform.SetButtonText(i, word);
+    }
 
     private sealed class Label
     {
@@ -57,7 +68,34 @@ internal static class GameButtons
         internal Label() => Mine = game => GameButtons.Mine(game, Usual);
     }
 
+    private sealed class ChatLabel
+    {
+        private readonly LabelWord word = new();
+        private readonly LabelFont font = new();
+        private ChatInputFieldButton button;
+        private bool changed;
+
+        internal void Find(ChatInputFieldButton now)
+        {
+            if (now != button) changed = false;
+            button = now;
+        }
+
+        internal void Update(bool wanted, bool withFont)
+        {
+            // Left alone while the chat is closed, unless the game's own has to come back
+            if (button == null || (wanted ? !button.isActiveAndEnabled : !changed)) return;
+            bool other = font.Update(button.text, withFont ? Fonts.ForChat(font.Games(button.text)) : null);
+            other |= word.Update(button.text, wanted ? onChat : nothing);
+            changed = wanted;
+            if (other) button.UpdateSize();      // it's as wide as its word, and the text box gets the rest
+        }
+    }
+
     private static readonly Func<string, string> nothing = _ => "";
+    // The chat says Send like the Influencer's button does, so its word goes by the button and not by what's on it
+    private static readonly Func<string, string> onChat = _ => Platform.ButtonText(ChatSend).Trim();
+    private static readonly ChatLabel[] chatLabels = { new(), new() };       // typing and quick chat
 
     private static readonly Label[] labels = Enumerable.Range(0, 9).Select(_ => new Label()).ToArray();
     private static IntPtr hud;
@@ -80,6 +118,7 @@ internal static class GameButtons
             label.Font.Update(label.Text, letters);
             label.Word.Update(label.Text, wanted ? label.Mine : nothing);
         }
+        foreach (ChatLabel label in chatLabels) label.Update(wanted, letters != null);
         touched = wanted;
     }
 
@@ -92,6 +131,7 @@ internal static class GameButtons
             label.Font.Update(label.Text, null);
             label.Word.Update(label.Text, nothing);
         }
+        foreach (ChatLabel label in chatLabels) label.Update(false, false);
     }
 
     private static void FindLabels()
@@ -109,6 +149,9 @@ internal static class GameButtons
         Set(6, now.AdminButton, Admin);
         Set(7, now.AbilityButton, Any);
         Set(8, now.SecondaryAbilityButton, Any);
+        ChatController chat = now.Chat;
+        chatLabels[0].Find(chat != null && chat.freeChatField != null ? chat.freeChatField.submitButton : null);
+        chatLabels[1].Find(chat != null && chat.quickChatField != null ? chat.quickChatField.submitButton : null);
     }
 
     private static void Set(int i, ActionButton button, int usual)
@@ -140,7 +183,7 @@ internal static class GameButtons
         language = all.currentLanguage.Pointer;
         words.Clear();
         for (int i = 0; i < All.Length; i++)
-            foreach (StringNames text in All[i].Texts)
+            foreach (StringNames text in i == ChatSend ? Array.Empty<StringNames>() : All[i].Texts)
             {
                 string word = all.GetString(text);
                 if (string.IsNullOrEmpty(word)) continue;

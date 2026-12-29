@@ -52,7 +52,7 @@ internal static class Kit
     internal static void Paint(Graphic graphic, Color color, bool isNew = false)
     {
         if (!isNew) Theme.Drop(graphic);
-        if (color.r < 0f) Theme.Add(graphic);
+        if (color.r < 0f) Theme.Add(graphic, color.a);
         else graphic.color = color;
     }
 
@@ -150,6 +150,39 @@ internal static class Kit
         image.pixelsPerUnitMultiplier = CircleSize / 2f / radius;
     }
 
+    // A thin line around the inside of a box, in the accent colour.
+    internal static void Outline(RectTransform around, float width, float radius)
+    {
+        if (!Style.Rounded)
+        {
+            RectTransform lines = Rect("Border", around);
+            Fill(lines);
+            Across(Box("Top", lines, Style.Accent).rectTransform, 0, width);
+            RectTransform bottom = Box("Bottom", lines, Style.Accent).rectTransform;
+            bottom.anchorMin = Vector2.zero;
+            bottom.anchorMax = new Vector2(1, 0);
+            bottom.offsetMin = Vector2.zero;
+            bottom.offsetMax = new Vector2(0, width);
+            foreach (int x in new[] { 0, 1 })
+            {
+                RectTransform side = Box(x == 0 ? "Left" : "Right", lines, Style.Accent).rectTransform;
+                side.anchorMin = new Vector2(x, 0);
+                side.anchorMax = new Vector2(x, 1);
+                side.offsetMin = new Vector2(-width * x, width);
+                side.offsetMax = new Vector2(width * (1 - x), -width);
+            }
+            return;
+        }
+        Image ring = Box("Border", around, Style.Accent);
+        Fill(ring.rectTransform);
+        if (ringSprite == null) ringSprite = MakeCircle(Corners.All, CircleSize / 2f * (1f - width / radius));
+        ring.sprite = ringSprite;
+        ring.type = Image.Type.Sliced;
+        ring.fillCenter = false;
+        ring.pixelsPerUnitMultiplier = CircleSize / 2f / radius;
+    }
+
+    private static Sprite ringSprite;
     private static Sprite logo;
     private static bool logoFailed;
 
@@ -178,8 +211,8 @@ internal static class Kit
     private const int CircleSize = 128;
     private static readonly Sprite[] circles = new Sprite[16];
 
-    // A circle, or one with some of its quarters filled out to a square corner.
-    private static Sprite MakeCircle(Corners corners)
+    // A circle, or one with some of its quarters filled out to a square corner. Empty up to `hole` from the middle.
+    private static Sprite MakeCircle(Corners corners, float hole = 0)
     {
         var texture = new Texture2D(CircleSize, CircleSize, TextureFormat.RGBA32, false);
         texture.wrapMode = TextureWrapMode.Clamp;      // or the far side shows as a faint line along square corners
@@ -189,7 +222,7 @@ internal static class Kit
         {
             float away = Mathf.Sqrt((x + 0.5f - middle) * (x + 0.5f - middle) + (y + 0.5f - middle) * (y + 0.5f - middle));
             Corners here = y >= middle ? x < middle ? Corners.TopLeft : Corners.TopRight : x < middle ? Corners.BottomLeft : Corners.BottomRight;
-            texture.SetPixel(x, y, new Color(1f, 1f, 1f, (corners & here) != 0 ? Mathf.Clamp01(middle - away) : 1f));
+            texture.SetPixel(x, y, new Color(1f, 1f, 1f, ((corners & here) != 0 ? Mathf.Clamp01(middle - away) : 1f) * (hole > 0 ? Mathf.Clamp01(away - hole) : 1f)));
         }
         texture.Apply();
         var sprite = Sprite.Create(texture, new Rect(0, 0, CircleSize, CircleSize), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, new Vector4(middle, middle, middle, middle));

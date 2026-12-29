@@ -36,6 +36,10 @@ public const string GitHubUrl = "https://github.com/NewTabGames/Hydralum";	publi
 # Hydra Blacklist / Anti-Bot lists: the Android font is wider, so "Remove" and the "Manual" badge clipped at the PC widths.
 GUILayout.Button("Remove", GUILayout.Width(70))	GUILayout.Button("Remove", GUILayout.Width(100))
 GUILayout.Label(badge, _badgeStyle, GUILayout.Width(58));	GUILayout.Label(badge, _badgeStyle, GUILayout.Width(80));
+GUILayout.Button(whitelisted ? "Remove" : "Whitelist", GUILayout.Width(80))	GUILayout.Button(whitelisted ? "Remove" : "Whitelist", GUILayout.Width(115))
+GUILayout.Width(MainUI.FeaturePaneSize.x - 50 - 120 * s), GUILayout.Height(24 * s))) typing = true;	GUILayout.Width(MainUI.FeaturePaneSize.x - 50 - 145 * s), GUILayout.Height(24 * s))) typing = true;
+GUILayout.Button("Paste", GUILayout.Width(60 * s), GUILayout.Height(24 * s))	GUILayout.Button("Paste", GUILayout.Width(75 * s), GUILayout.Height(24 * s))
+GUILayout.Button("Add", GUILayout.Width(50 * s), GUILayout.Height(24 * s))	GUILayout.Button("Add", GUILayout.Width(60 * s), GUILayout.Height(24 * s))
 
 # Version lockout screen: GUI.DrawTexture is stripped from the Android game ("Method unstripping failed"), so the
 # full-screen dimmer is drawn as a solid GUI.Box instead (Shared/AndroidCompat.cs). Same line in Hydra and Malum.
@@ -50,10 +54,6 @@ StreamerMode.Instance.enabled = false;   // only while it's on	// Windows only
 # Force DTLS is on by default, like the other protections.
 public ForceDTLs() : base("ForceDTLs") { }	public ForceDTLs() : base("ForceDTLs") { base.Enabled = true; }
 
-# No custom friend code on Android: only a brand-new account can pick one, which signing in through Hydralum never makes.
-# Always off, also when an older profile had it on.
-public static bool useCustomFriendCode;	public static bool useCustomFriendCode { get => false; set { } }
-
 # Off by default on Android: Move In Vents (its old constructor body, which switches it on, ends up on one nobody calls)
 # and the Replay's Record.
 public MoveInVents() : base("MoveInVents")	public MoveInVents() : base("MoveInVents") { } private MoveInVents(bool onByDefault) : base("MoveInVents")
@@ -67,10 +67,16 @@ st.normal.background != null	HydralumAndroidGui.HasBackground(st)
 # Hydra Chat tab: "clicking off the box stops typing" would also catch the tap on the on-screen Keyboard button, so
 # nothing could be typed on a phone. Closing the menu or leaving the tab still stops typing.
 if(typing && Input.GetMouseButtonDown(0)) clickPending = true;	// Android: no click-off (see rewrite-rules.txt)
+# The same for the friend code box of the Whitelist.
+if (typing && Input.GetMouseButtonDown(0)) clickPending = true;	// Android: no click-off (see rewrite-rules.txt)
 
 # The combined touch menu (Menu/) uses these parts of the PC tabs instead of repeating them.
 private static void MurderMyself()	internal static void MurderMyself()
 private static readonly string[] HandPatterns = 	internal static readonly string[] HandPatterns = 
+private static readonly (string name, string hex)[] FriendCodeColors =	internal static readonly (string name, string hex)[] FriendCodeColors =
+private static readonly (string name, string tag)[] FriendCodeEndings =	internal static readonly (string name, string tag)[] FriendCodeEndings =
+private static void SetFriendCodeEnding(string tag)	internal static void SetFriendCodeEnding(string tag)
+private static void SetFriendCodeColor(string hex)	internal static void SetFriendCodeColor(string hex)
 private static void SetPlayerInvisible(PlayerControl target)	internal static void SetPlayerInvisible(PlayerControl target)
 private static void AttemptMurder(PlayerControl target)	internal static void AttemptMurder(PlayerControl target)
 private static void AttemptTelekill(PlayerControl target)	internal static void AttemptTelekill(PlayerControl target)
@@ -182,3 +188,39 @@ state.Next = now + NametagInterval;	state.Next = now + NametagInterval * (1.6f +
 # Messages the protection throws away are written to the log (Hydra/Dropped.cs), since a needed one can be among them.
 parentReader.Length > MAX_MESSAGE_LENGTH)	parentReader.Length > MAX_MESSAGE_LENGTH && HydralumAndroid.Hydra.Dropped.Large(parentReader.Length))
 BlockInvalidGameDataMessages && (type == GameDataTypes.Invalid || type == (GameDataTypes)3 || type > GameDataTypes.ReadyFlag))	BlockInvalidGameDataMessages && (type == GameDataTypes.Invalid || type == (GameDataTypes)3 || type > GameDataTypes.ReadyFlag) && HydralumAndroid.Hydra.Dropped.Unknown((int)type))
+
+# Game Button Text: Malum's window uses the touch menu's words and font (Malum/GameButtonStore.cs), which also puts them on
+# the buttons. Two of them doing that would keep undoing each other.
+private void LateUpdate() => GameButtonText.Tick();	// Android: see Malum/GameButtonStore.cs
+public static string Word(int i) => _words[i].Value ?? "";	public static string Word(int i) => HydralumAndroid.Malum.GameButtonStore.Word(All[i].Name);
+_words[i].Value = word;	HydralumAndroid.Malum.GameButtonStore.SetWord(All[i].Name, word);
+get => _font.Value ?? "";	get => HydralumAndroid.Malum.GameButtonStore.Font();
+_font.Value = value;	Problem = HydralumAndroid.Malum.GameButtonStore.ChooseFont(value);
+
+# Menu Font of the old windows: PC gets its font in by changing Unity's memory at places that only fit the Windows game, so
+# it's never tried here. The touch menu has its own fonts (Settings > Menu).
+MenuFonts.ApplyTo(_menuSkin);	// Android: no fonts here (see rewrite-rules.txt)
+MenuFonts.ApplyTo(_hydraSkin);	// Android: no fonts here (see rewrite-rules.txt)
+GUILayout.Label("Menu Font", GUIStylePreset.TabSubtitle);	GUILayout.Label("Game Buttons", GUIStylePreset.TabSubtitle);
+DrawGrid(_fonts.Length, FontButton);	// Android: no fonts here (see rewrite-rules.txt)
+if (GUILayout.Button("Open Fonts Folder", GUIStylePreset.NormalButton, GUILayout.Width(ContentWidth()), GUILayout.Height(24)))	if (_fonts == null)
+GUILayout.Label("Menu Font");	// Android: no fonts here (see rewrite-rules.txt)
+for (int i = 0; i < _fonts.Length; i += 3)	for (int i = 0; i < 0; i += 3)
+if (GUILayout.Button("Open Fonts Folder")) MenuFonts.OpenFolder();	// Android: no fonts here (see rewrite-rules.txt)
+
+# The black screen fix: Android has its own (Menu/Game/RoundStart.cs). PC's leaves out its hooks here, but without them its
+# timer can't see the intro and would start a second one over it, so that's off too.
+RoundStart.Tick();	// Android: see Menu/Game/RoundStart.cs
+
+# The Ping / FPS line is drawn over everything, so it waits while a message of the touch menu is in its place.
+if ((showFpsNow || showPingNow) && repaint)	if ((showFpsNow || showPingNow) && repaint && !HydralumAndroid.Malum.AndroidShared.MessageOnPing)
+
+# Kick Low Levels: Hydra/LowLevels.cs finds the players on Android and uses these two.
+private static bool LetIn(PlayerControl player)	internal static bool LetIn(PlayerControl player)
+private static void KickPlayer(PlayerControl player, uint level)	internal static void KickPlayer(PlayerControl player, uint level)
+
+# Fake Shapeshift Bubble without host waits for our color to change. The Android game doesn't call SetColor for that, only what it calls.
+[HarmonyPatch(typeof(PlayerControl), nameof(PlayerControl.SetColor))]	[HarmonyPatch(typeof(PlayerControl), nameof(PlayerControl.CoSetColor))]
+
+# Color Sniper as host: asking for a color the game counts as taken went on without end and closed the game (Malum/ColorClaim.cs).
+PlayerControl.LocalPlayer.CmdCheckColor(target);	HydralumAndroid.Malum.ColorClaim.Take(target);

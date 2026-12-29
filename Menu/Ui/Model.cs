@@ -43,9 +43,20 @@ internal sealed class Row
     internal bool Confirm;              // Action: asks for a second tap first (the last button)
     internal Page Target;               // Link
 
+    // For chat commands (Commands.cs)
+    internal string Id;                 // what a command knows this row by, when its label changes
+    internal bool Passing;              // an entry of a list that changes by itself, so no command is made for it
+    internal string Takes;              // what can be typed after the command, e.g. "color"
+    internal Action<string> Take;       // uses that before the action runs (or sets a slider with it)
+    internal Page TakesFrom;            // or it's one of this page's options
+    internal Action After;              // runs once a command has changed the row
+
     internal Row Also(string verb, Action run) { OtherVerb = verb; OtherRun = run; return this; }
     internal Row Sure() { Confirm = true; return this; }
     internal Row Host() { NeedsHost = true; return this; }
+    internal Row From(string what, Action<string> take) { Takes = what; Take = take; return this; }
+    internal Row From(string what, Page options) { Takes = what; TakesFrom = options; return this; }
+    internal Row Passes() { Passing = true; return this; }
 }
 
 internal enum Typing { Anything, Digits, Decimals }
@@ -60,6 +71,7 @@ internal sealed class Page
     internal Func<bool> Visible;
     internal Action Tick;               // runs a few times a second while the page is open
     internal bool Searchable;           // a page behind a row whose own rows should be found by search too
+    internal bool Passing;              // a list that changes by itself, so no commands are made for what's on it
 
     internal Page(string title, Action<PageBuilder> build, Func<string> changes = null, Func<bool> visible = null)
     {

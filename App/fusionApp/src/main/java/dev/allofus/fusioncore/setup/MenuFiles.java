@@ -74,7 +74,7 @@ public final class MenuFiles {
     }
 
     private static final Map<String, String> NAMES = Map.ofEntries(
-            Map.entry("blacklist.json", "Blacklist"), Map.entry("botlist.json", "Downloaded bot list"),
+            Map.entry("blacklist.json", "Blacklist"), Map.entry("whitelist.json", "Whitelist"), Map.entry("botlist.json", "Downloaded bot list"),
             Map.entry("recorded.json", "Recorded players"), Map.entry("custombots.json", "Bots you added"),
             Map.entry("PlayerHistory.txt", "Player history"), Map.entry("LobbyHistory.txt", "Lobby history"),
             Map.entry("ChatTranslations.json", "Chat translations"), Map.entry("MalumMenuPlus.cfg", "Malum"),

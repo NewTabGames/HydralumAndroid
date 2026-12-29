@@ -21,7 +21,7 @@ internal static class DummyTools
     }
 
     internal static int Count => DummySpawner.Count;
-    internal static bool Spawning => DummySpawner.IsSpawning;
+    internal static bool Spawning => DummySpawner.IsSpawning || DummyOutfits.Running;
     internal static string Name(PlayerControl p) => p == null || p.Data == null ? "?" : NameText.Safe(p.Data.PlayerName);
 
     // ---- spawning -------------------------------------------------------------------------------------
@@ -62,7 +62,22 @@ internal static class DummyTools
             Say("This movement mode picks the number of dummies itself. Change it with its Count slider.");
             return;
         }
-        DummySpawner.SpawnMany(DummySpawner.SpawnSource(), Mathf.Max(1, amount));
+        amount = Mathf.Max(1, amount);
+        if (!DummyOutfits.enabled) DummySpawner.SpawnMany(DummySpawner.SpawnSource(), amount);
+        else if (DummyOutfits.Active) DummyOutfits.SpawnRandom(amount);
+        else Say("Random Looks only works on copies of you. Set Copy of to You, or turn it off.");
+    }
+
+    // Each dummy gets its own color and clothes. A mode that keeps its own set of dummies gets them replaced.
+    internal static bool RandomLooks
+    {
+        get => DummyOutfits.enabled;
+        set
+        {
+            if (DummyOutfits.enabled == value) return;
+            DummyOutfits.enabled = value;
+            if (DummyOutfits.Active && DummyMover.ManagesDummyCount) DummySpawner.RespawnAll();
+        }
     }
 
     internal static void DespawnAll() => DummySpawner.DespawnAll();

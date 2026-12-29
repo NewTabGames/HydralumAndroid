@@ -10,12 +10,23 @@ internal static class Style
     // Transparent lets the game show through: one see-through box lies behind everything, and what's on it has no
     // background of its own. Grey text, buttons and lines get lighter there, to stay clear on any map.
     internal static bool SeeThrough;
-    internal static readonly Color SolidPage = Hex(0x17191C), SolidRail = Hex(0x101214), SolidControl = Hex(0x34393F);
-    private static readonly Color clearStrip = Hex(0x101214, 0.6f), clearBehind = Hex(0x101214, 0.7f);
+
+    // Neon Menu has a dark purple of its own instead of the grey.
+    internal static bool Neon;
+    private static readonly Color greyPage = Hex(0x17191C), greyRail = Hex(0x101214), greyControl = Hex(0x34393F), greyPressed = Hex(0x2A2E33);
+    private static readonly Color neonPage = Hex(0x14121C), neonRail = Hex(0x1D1829), neonControl = Hex(0x3E3358), neonPressed = Hex(0x3D2E59), neonTab = Hex(0x29213B);
+    internal static Color SolidPage => Neon ? neonPage : greyPage;
+    internal static Color SolidRail => Neon ? neonRail : greyRail;
+    internal static Color SolidControl => Neon ? neonControl : greyControl;
+    internal static Color Pressed => Neon ? neonPressed : greyPressed;
+    internal static Color Tab => SeeThrough ? lightTab : neonTab;          // its title and categories
+    private static readonly Color lightTab = new Color(1f, 1f, 1f, 0.1f);
+
+    private static readonly Color clearStrip = Hex(0x101214, 0.6f), clearBehind = Hex(0x101214, 0.7f), neonBehind = Hex(0x14121C, 0.72f);
     internal static Color Strip => SeeThrough ? clearStrip : SolidRail;
     internal static float LogoAlpha => SeeThrough ? 0.5f : 1f;
-    internal static Color Behind => SeeThrough ? clearBehind : SolidPage;
-    private static readonly Color solidMuted = Hex(0x9AA0A6), lightMuted = Hex(0xC9CDD1), solidLine = Hex(0x26292D), lightLine = new Color(1f, 1f, 1f, 0.13f);
+    internal static Color Behind => SeeThrough ? Neon ? neonBehind : clearBehind : SolidPage;
+    private static readonly Color solidMuted = Hex(0x9AA0A6), lightMuted = Hex(0xC9CDD1), solidLine = Hex(0x26292D), neonLine = Hex(0x2C2540), lightLine = new Color(1f, 1f, 1f, 0.13f);
     private static readonly Color lightControl = new Color(1f, 1f, 1f, 0.2f);     // always lighter than what shows through
 
     // How much shows through while there's a meeting or the chat behind the menu
@@ -28,7 +39,7 @@ internal static class Style
     internal static Color Page => SeeThrough ? Color.clear : SolidPage;
     internal static Color Rail => SeeThrough ? Color.clear : SolidRail;
     internal static Color Control => SeeThrough ? lightControl : SolidControl;
-    internal static Color Line => SeeThrough ? lightLine : solidLine;
+    internal static Color Line => SeeThrough ? lightLine : Neon ? neonLine : solidLine;
     internal static Color Muted => SeeThrough ? lightMuted : solidMuted;
 
     // Round corners on everything. Boxes that only repeat the colour behind them are left out then, because their
@@ -37,8 +48,8 @@ internal static class Style
     internal const float PanelRadius = 16f, ButtonRadius = 12f;
     internal static Color Over(Color sameAsBehind) => Rounded ? Color.clear : sameAsBehind;
 
-    internal static readonly Color Pressed = Hex(0x2A2E33);
     internal static readonly Color Text = Hex(0xECEDEE);
+    internal static readonly Color DarkText = Hex(0x101214);      // on a light accent colour
     internal static readonly Color Knob = Hex(0xF4F5F6);
 
     // The one accent colour: switches that are on, the current tab, headings and buttons. This is only a marker, not a

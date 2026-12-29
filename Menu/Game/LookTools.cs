@@ -7,6 +7,7 @@ using UnityEngine;
 using Cheats = MalumMenu.CheatToggles;
 using HydraMain = HydraMenu.Hydra;
 using HydraShared = HydralumAndroid.Hydra.AndroidShared;
+using MalumShared = HydralumAndroid.Malum.AndroidShared;
 using MalumRoot = MalumMenu.MalumMenu;
 
 namespace HydralumMobile;
@@ -50,5 +51,9 @@ internal static class LookTools
     internal static void Tick()
     {
         HydraShared.ChatPageOpen = MenuPlugin.Window.Showing(LooksChatPages.ChatTab);
+
+        // Malum's Ping / FPS line: in the middle, just above the bottom edge
+        float size = Mathf.Max(1f, Screen.height / 1080f);
+        MalumShared.MessageOnPing = MenuPlugin.Window.MessageOn(new Rect(Screen.width / 2f - 300f * size, 14f * size, 600f * size, 38f * size));
     }
 }

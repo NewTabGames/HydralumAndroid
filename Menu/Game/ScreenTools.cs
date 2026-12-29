@@ -1,5 +1,6 @@
-// The Resolution option. The game draws at about 800 pixels high by itself, however sharp the screen is. A new resolution goes back by itself after 10 seconds unless it's kept, so one that shows
-// nothing can't leave anyone stuck. Only talks to Platform, so the preview checks this same file.
+// The Resolution option. The game draws at about 800 pixels high by itself, however sharp the screen is. One above the phone's own
+// goes back by itself after 10 seconds unless it's kept, so a picture that shows nothing can't leave anyone stuck.
+// From a HUD button or a chat command it stays until the game is closed, since there's nothing to tap Keep on. Only talks to Platform, so the preview checks this same file.
 
 using System;
 using UnityEngine;
@@ -8,7 +9,7 @@ namespace HydralumMobile;
 
 internal static class ScreenTools
 {
-    internal static readonly int[] Percents = { 25, 50, 75, 100, 125, 150 };     // of the phone's own
+    internal static readonly int[] Percents = { 25, 50, 75, 100, 125, 150, 175, 200 };     // of the phone's own
     internal static Action<string> Say = _ => { };
 
     internal const int Normal = 0;      // the game's own size
@@ -21,9 +22,13 @@ internal static class ScreenTools
     private static int trying = -1;    // the percentage being tried, -1 = none
     private static float left, wait, began;
     private static int asked;          // times in a row the phone was asked for the same size
+    private static bool held;          // no countdown
+    private static bool picked;        // just picked: say how it went
+    private static int before;         // the one to go back to when the phone refuses
     private static bool changed;       // the game's own size is never touched until something else is picked
 
     internal static bool Trying => trying >= 0;
+    internal static bool CountsDown => Trying && !held;
     internal static int SecondsLeft => Mathf.Max(0, Mathf.CeilToInt(left));
     internal static int Now => Trying ? trying : Platform.Resolution;
     internal static float FullHeight => full.y;
@@ -42,10 +47,14 @@ internal static class ScreenTools
     internal static bool Possible(int percent)
         => percent == Normal || (Size(percent).y >= LowestHeight && (percent <= 100 || Size(percent).x <= Platform.WidestPicture));
 
-    internal static void Try(int percent)
+    internal static void Try(int percent, bool hold = false)
     {
-        if (percent == Normal) Platform.Resolution = Normal;      // needs no trying out
-        trying = percent == Platform.Resolution ? -1 : percent;
+        trying = -1;
+        held = hold;
+        before = Platform.Resolution;
+        if (percent <= 100) Platform.Resolution = percent;        // the phone can always show these
+        else if (percent != Platform.Resolution) trying = percent;
+        picked = true;
         left = TryFor;
         changed = true;
         AskAgain();
@@ -68,7 +77,7 @@ internal static class ScreenTools
             Platform.ScreenChanged(seen.y / began);
         }
 
-        if (Trying)
+        if (CountsDown)
         {
             left -= Mathf.Min(seconds, 0.1f);     // the pause while the screen changes doesn't count
             if (left <= 0f) GoBack($"Went back to {Name(Platform.Resolution).ToLowerInvariant()}.");
@@ -84,11 +93,15 @@ internal static class ScreenTools
         {
             asked = 0;
             if (Now == Normal) Platform.OtherSize = false;
+            if (picked) Say($"The game now draws at {Platform.ScreenSize.x:0} x {Platform.ScreenSize.y:0}.{(CountsDown ? " Tap Keep to keep it." : "")}");
+            picked = false;
             return;
         }
         if (asked >= MostAsks)
         {
-            if (Trying) GoBack("Your phone didn't accept that resolution.");
+            if (!Trying && !picked) return;
+            if (!Trying) Platform.Resolution = before;
+            GoBack("Your phone didn't accept that resolution.");
             return;
         }
         asked++;
@@ -107,6 +120,7 @@ internal static class ScreenTools
     private static void GoBack(string message)
     {
         trying = -1;
+        picked = false;
         AskAgain();
         Say(message);
     }

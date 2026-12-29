@@ -1,6 +1,7 @@
-// Safety: Hydra's Protections, Anticheat, Blacklist and Anti-Bot tabs.
+// Safety: Hydra's Protections, Anticheat, Blacklist (with the Whitelist) and Anti-Bot tabs.
 
 using System.Linq;
+using AmongUs.Data;
 using HydraMenu.anticheat;
 using HydraMenu.modules.host;
 using UnityEngine;
@@ -14,7 +15,7 @@ internal static class SafetyPages
     internal static Category Make() => new("Safety",
         new Page("Protections", Protections),
         new Page("Anticheat", AntiCheat),
-        new Page("Blacklist", Blacklist_, () => $"{Blacklist.AutoDetect} {Blacklist.AutoKick} {Blacklist.Entries.Count} {PlayerTools.State()}"),
+        new Page("Blacklist", Blacklist_, () => $"{Blacklist.AutoDetect} {Blacklist.AutoKick} {Blacklist.Entries.Count} {Whitelist.Entries.Count} {PlayerTools.State()}"),
         new Page("Anti-Bot", AntiBot, AntiBotState));
 
     private static void Protections(PageBuilder p)
@@ -73,6 +74,7 @@ internal static class SafetyPages
         p.Switch("Flag Spoofed Platform Data", () => Anticheat.CheckSpoofedPlatforms, v => Anticheat.CheckSpoofedPlatforms = v);
         p.Switch("Flag Illegal Cosmetics", () => Anticheat.CheckIllegalCosmetics, v => Anticheat.CheckIllegalCosmetics = v);
         p.Switch("Flag Sabotage in Meeting", () => Anticheat.FlagSabotageInMeeting, v => Anticheat.FlagSabotageInMeeting = v);
+        p.Link("Whitelist", WhitelistPage, () => Whitelist.Entries.Count.ToString());
 
         p.Heading("Online");
         bool any = false;
@@ -81,6 +83,7 @@ internal static class SafetyPages
             if (player.AmOwner) continue;
             any = true;
             PlayerControl it = player;
+            if (Whitelist.IsWhitelisted(it)) { p.Info($"{PlayerTools.Name(it)} is whitelisted."); continue; }
             bool flagged = Blacklist.IsBlacklisted(it);
             p.Action(PlayerTools.Name(it), flagged ? "Unflag" : "Flag", () =>
             {
@@ -98,9 +101,56 @@ internal static class SafetyPages
         {
             Blacklist.Entry e = entry;
             string name = string.IsNullOrEmpty(e.Name) ? "(unknown)" : PlayerTools.Plain(e.Name);
-            string note = (e.Auto ? "Auto" : "Manual") + (string.IsNullOrEmpty(e.Reason) ? "" : " - " + PlayerTools.Plain(e.Reason));
-            p.Action(name, "Remove", () => Blacklist.Remove(e), note);
+            string note = (Whitelist.Contains(e.Puid, e.FriendCode) ? "Whitelisted - " : "") + (e.Auto ? "Auto" : "Manual") + (string.IsNullOrEmpty(e.Reason) ? "" : " - " + PlayerTools.Plain(e.Reason));
+            p.Action(name, "Remove", () => Blacklist.Remove(e), note).Passes();
         }
+    }
+
+    private static string friendCode = "";
+
+    private static readonly Page WhitelistPage = new("Whitelist", p =>
+    {
+        p.Info("The anticheat, Auto-Kick, Anti-Bot and Kick Low Levels leave these players alone.");
+        p.Text("Friend Code", () => friendCode, v => friendCode = v, 40, null, "name#1234");
+        p.Action("Add Friend Code", "Add", () =>
+        {
+            switch (Whitelist.AddFriendCode(friendCode))
+            {
+                case Whitelist.AddResult.Added: MenuPlugin.Window.Say("Added."); friendCode = ""; break;
+                case Whitelist.AddResult.AlreadyAdded: MenuPlugin.Window.Say("Already whitelisted."); break;
+                default: MenuPlugin.Window.Say("Type the full friend code, like name#1234."); break;
+            }
+        }).From("friend code", v => friendCode = v);
+
+        p.Heading("Online");
+        bool any = false;
+        foreach (PlayerControl player in PlayerTools.All())
+        {
+            if (player.AmOwner) continue;
+            any = true;
+            PlayerControl it = player;
+            p.Switch(PlayerTools.Name(it), () => Whitelist.IsWhitelisted(it), v => SetWhitelisted(it, v)).Passes().Mark = PlayerTools.ColorOf(it);
+        }
+        if (!any) p.Info("No other players online.");
+
+        p.Heading($"Whitelisted ({Whitelist.Entries.Count})");
+        if (Whitelist.Entries.Count == 0) p.Info("Nobody is whitelisted.");
+        p.Action("Whitelist Files", "Edit", () => System.Diagnostics.Process.Start("explorer.exe", Blacklist.FOLDER_PATH));
+        bool hide = DataManager.Settings.Gameplay.StreamerMode;
+        foreach (Whitelist.Entry entry in Whitelist.Entries.ToList())
+        {
+            Whitelist.Entry e = entry;
+            string code = string.IsNullOrEmpty(e.FriendCode) ? null : hide ? "Friend code hidden (streamer mode)" : PlayerTools.Plain(e.FriendCode);
+            bool named = !string.IsNullOrEmpty(e.Name);
+            p.Action(named ? PlayerTools.Plain(e.Name) : code ?? "(unknown)", "Remove", () => Whitelist.Remove(e), named ? code : null).Passes();
+        }
+    }, () => $"{Whitelist.Entries.Count} {string.Join("|", Whitelist.Entries.Select(e => e.Name))} {DataManager.Settings.Gameplay.StreamerMode} {PlayerTools.State()}");
+
+    internal static void SetWhitelisted(PlayerControl player, bool on)
+    {
+        if (!PlayerTools.Here(player)) return;
+        if (!on) Whitelist.RemovePlayer(player);
+        else if (Whitelist.AddPlayer(player) == Whitelist.AddResult.Invalid) MenuPlugin.Window.Say("Can't whitelist: no PUID or friend code.");
     }
 
     private const int Batch = 25;
@@ -129,7 +179,7 @@ internal static class SafetyPages
         p.Switch("Expose Bots in Chat", () => Mods.antiBot.NonHostAlert, v => Mods.antiBot.NonHostAlert = v, "While you're not the host: names each bot in chat so the host can kick them.");
         if (Mods.antiBot.NonHostAlert) p.Slider("Chat Alert Every", () => Mods.antiBot.NonHostAlertInterval, v => Mods.antiBot.NonHostAlertInterval = Mathf.Round(v), 5f, 10f, 1f, v => $"{v:F0} s");
         p.Info("").GetText = () => ab.GetStatusLine() + (ab.BannedThisSession > 0 ? $"  |  {ab.BannedThisSession} banned this session" : "");
-        p.Action(ab.LoadedCount > 0 ? "Update Bot List" : "Download Bot List", "Get", ab.DownloadBotList);
+        p.Action(ab.LoadedCount > 0 ? "Update Bot List" : "Download Bot List", "Get", ab.DownloadBotList).Id = "Bot List";
 
         var recorded = ab.GetRecordedSnapshot();
         p.Heading($"Recorded Players ({recorded.Count})");
@@ -147,7 +197,7 @@ internal static class SafetyPages
                     $"Level {(it.level > 0 ? it.level.ToString() : "?")}, {(string.IsNullOrEmpty(it.platform) ? "unknown platform" : it.platform)}, {BotTab.ColorName(it.colorId)}, seen {BotTab.Ago(it.seenTicks)}\nFC {Blank(it.friendCode)}\nPUID {Blank(it.puid)}")
                     .Mark = it.colorId >= 0 && it.colorId < Palette.PlayerColors.Length ? (Color)Palette.PlayerColors[it.colorId] : null;
             }
-            if (recorded.Count > recordedShown) p.Action($"{recorded.Count - recordedShown} more", "Show more", () => recordedShown += Batch);
+            if (recorded.Count > recordedShown) p.Action($"{recorded.Count - recordedShown} more", "Show more", () => recordedShown += Batch).Passes();
         }
 
         var custom = ab.GetCustomBotsSnapshot();
@@ -161,7 +211,7 @@ internal static class SafetyPages
                 if (b == null) continue;
                 RecordedPlayer it = b;
                 p.Action(string.IsNullOrEmpty(it.name) ? "(unnamed)" : PlayerTools.Plain(it.name), "Remove",
-                    () => ab.RemoveCustomBot(it.puid, it.friendCode), $"FC {Blank(it.friendCode)}\nPUID {Blank(it.puid)}");
+                    () => ab.RemoveCustomBot(it.puid, it.friendCode), $"FC {Blank(it.friendCode)}\nPUID {Blank(it.puid)}").Passes();
             }
         }
     }

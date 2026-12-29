@@ -41,6 +41,10 @@ internal static class EditedFiles
         {
             case "Hydra/Shapes": global::HydraMenu.modules.host.DummyCustomShapes.Reload(); break;
             case "Hydra/AntiBot": global::HydraMenu.modules.ModuleManager.antiBot.LoadBotListFromDisk(); break;
+            case "Hydra/Blacklist" when name == "whitelist":
+                global::HydraMenu.anticheat.Whitelist.Load();
+                global::HydraMenu.anticheat.BlacklistEsp.Refresh();
+                break;
             case "Hydra/Blacklist": AccessTools.Method(typeof(global::HydraMenu.anticheat.Blacklist), "Load").Invoke(null, null); break;
             case "Hydra": if (name == Hydra.config.currentConfig) Hydra.config.LoadConfig(name); break;
             case "Malum/Outfits": LooksChatPages.Reload(); break;

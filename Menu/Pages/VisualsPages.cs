@@ -14,7 +14,8 @@ internal static class VisualsPages
         new Page("Tracers", Tracers),
         new Page("Map", Map),
         new Page("Replay", Replay),
-        new Page("Screen", OnScreen));
+        new Page("Screen", OnScreen),
+        HudPages.Tab());
 
     private static void Players(PageBuilder p)
     {

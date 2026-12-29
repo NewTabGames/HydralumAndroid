@@ -78,6 +78,7 @@ internal static class LobbySettingsPages
             Lobby.Kind.Bool => p.Switch(name, () => BoolOf(key), v => { if (Lobby._rowsByKey.TryGetValue(key, out Lobby.Row it)) Lobby.SetBool(it, v); }),
             _ => p.Number(name, () => NumberOf(key), v => SetNumber(key, v), setting.Step, v => Lobby.Format(v, whole), setting.Min, setting.Max),
         };
+        row.After = () => { Lobby.Apply(CanApply); SayResult(); };     // typed in chat, there's no Apply button to press after it
         row.LiveLabel = () => Lobby._pendingNumbers.ContainsKey(key) || Lobby._pendingBools.ContainsKey(key) ? name + " *" : name;
     }
 

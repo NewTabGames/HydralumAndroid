@@ -22,7 +22,7 @@ using HarmonyLib;
 
 namespace HydralumAndroidFixes;
 
-[PatcherPluginInfo("hydralum.android.fixes", "HydralumAndroidFixes", "1.1.3")]
+[PatcherPluginInfo("hydralum.android.fixes", "HydralumAndroidFixes", "1.1.4")]
 public class HydralumAndroidFixesPatcher : BasePatcher
 {
     internal static ManualLogSource Logger;

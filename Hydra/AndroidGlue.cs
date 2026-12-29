@@ -58,6 +58,8 @@ internal static class HydraAndroid_Update
     private static void Postfix()
     {
         AndroidPatching.Tick();
+        LowLevels.Tick();
+        Ziplines.Tick();
         TouchOverlay.Tick();
         PluginGlue.Tick();
     }

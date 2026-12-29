@@ -9,6 +9,7 @@ using HarmonyLib;
 using UnityEngine;
 using HydraShared = HydralumAndroid.Hydra.AndroidShared;
 using MalumShared = HydralumAndroid.Malum.AndroidShared;
+using ButtonStore = HydralumAndroid.Malum.GameButtonStore;
 
 namespace HydralumMobile;
 
@@ -30,10 +31,16 @@ public class MenuPlugin : BasePlugin
         Window.OpenPc = OldMenus.Open;
         HydraShared.PickMenuType = MalumShared.PickMenuType = OldMenus.PickType;
         ScreenTools.Say = message => Window.Say(message);
+        ButtonStore.Word = GameButtons.Word;
+        ButtonStore.SetWord = GameButtons.SetWord;
+        ButtonStore.Font = () => Platform.ButtonFont;
+        ButtonStore.ChooseFont = Fonts.ChooseForButtons;
         var harmony = new Harmony("com.newtabgames.hydralum.androidmenu");
         InputGuard.Install(harmony);
         UnityErrors.Install(harmony);
         RoundStart.Install(harmony);
+        ChatCommands.Install(harmony);
+        PlayersPages.Extras = HostPages.ForPlayer;
         AddComponent<MenuDriver>();
 
         // Both menus carry a copy of the old floating button; this one replaces it.
@@ -88,7 +95,7 @@ public class MenuDriver : MonoBehaviour
     private void OnApplicationPause(bool away)
     {
         if (!away || !started || removed) return;
-        try { Saving.Finish(); }
+        try { Hud.SaveNow(); Saving.Finish(); }
         catch (Exception ex) { Platform.LogError($"Saving: {ex}"); }
     }
 
@@ -115,6 +122,7 @@ public class MenuDriver : MonoBehaviour
             if (MenuPlugin.Window.UpdateTo == null) MenuPlugin.Window.UpdateTo = NeedsUpdate();
             ScreenTools.Tick(Time.unscaledDeltaTime);
             Platform.TickText();
+            Commands.Tick();
             MenuPlugin.Window.Tick();
             if (!updateShown && MenuPlugin.Window.ShowsUpdate)
             {
@@ -145,13 +153,17 @@ public class MenuDriver : MonoBehaviour
     private void LateUpdate()
     {
         if (removed) return;
-        try { GameButtons.Tick(); }
+        try
+        {
+            GameButtons.Tick();
+            MainMenuFix.Tick();
+        }
         catch (Exception ex)
         {
             string error = ex.ToString();
             if (error == lastButtonError) return;
             lastButtonError = error;
-            Platform.LogError($"Game buttons: {error}");
+            Platform.LogError($"After the game's frame: {error}");
         }
     }
 }

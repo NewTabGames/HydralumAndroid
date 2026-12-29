@@ -124,7 +124,7 @@ internal static class RoundStart
         }
         if (failed) { failed = false; watch.Failed(); }
 
-        switch (watch.Tick(time, me.roleAssigned))
+        switch (watch.Tick(time, me.roleAssigned, watch.Intro ? Countdown(game) : 0))
         {
             case RoundWatch.Do.StartIntro: StartIntro(me, hud); break;
             case RoundWatch.Do.SkipIntro: SkipIntro(ship, hud); break;
@@ -133,6 +133,12 @@ internal static class RoundStart
                 MenuPlugin.Window.Say("The host hasn't given you a role yet.");
                 break;
         }
+    }
+
+    private static float Countdown(GameManager game)
+    {
+        LogicOptionsHnS options = game.LogicOptions?.TryCast<LogicOptionsHnS>();
+        return options == null ? 0 : options.GetCrewmateLeadTime();
     }
 
     private static void Changed(IntPtr now)

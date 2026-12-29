@@ -25,6 +25,7 @@ internal static class LooksChatPages
         new Page("Outfits", Outfits, () => $"{outfitsVersion} {PlayerTools.State()} {Cheats.colorSniper}"),
         ChatTab,
         new Page("Chat Settings", ChatSettings),
+        CommandPages.CommandsTab(),
         LogPages.ChatLogTab());
 
     // ---- Spoofer (a tab of Settings) ---------------------------------------------------------------
@@ -192,7 +193,7 @@ internal static class LooksChatPages
             var o = OutfitMgr.CaptureCurrentOutfit(outfitName);
             if (o != null && OutfitMgr.SaveOutfit(o)) { Reload(); MenuPlugin.Window.Say($"Saved '{o.Name}'."); }
             else MenuPlugin.Window.Say("Couldn't save.");
-        });
+        }).From("name", s => outfitName = s);
 
         p.Heading("Clone from a player");
         p.Link("Player", ClonePage, () => { PlayerControl t = CloneTarget(); return t == null ? "Pick one" : PlayerTools.Name(t); });
@@ -202,20 +203,20 @@ internal static class LooksChatPages
             if (t == null) { MenuPlugin.Window.Say("Pick a player first."); return; }
             var c = OutfitMgr.ClonePlayerOutfit(t, t.Data.PlayerName);
             if (c != null) { OutfitMgr.ApplyOutfit(c); MenuPlugin.Window.Say($"Equipped {PlayerTools.Name(t)}'s outfit."); }
-        });
+        }).From("player", ClonePage);
         p.Action("Clone & Save", "Save", () =>
         {
             PlayerControl t = CloneTarget();
             if (t == null) { MenuPlugin.Window.Say("Pick a player first."); return; }
             var c = OutfitMgr.ClonePlayerOutfit(t, t.Data.PlayerName);
             if (c != null && OutfitMgr.SaveOutfit(c)) { Reload(); MenuPlugin.Window.Say("Saved."); }
-        });
+        }).From("player", ClonePage);
 
         p.Heading("Color Sniper");
         p.Switch("Color Sniper", () => Cheats.colorSniper, v => Sniper.SetEnabled(v), "Grabs a color the moment it's free.");
         p.Switch("Only in Lobby", () => Cheats.colorSniperLobbyOnly, v => Cheats.colorSniperLobbyOnly = v);
         p.Link("Target Color", SniperColorPage, () => PlayerTools.Colors().FirstOrDefault(c => c.id == Cheats.colorSniperTargetColor).name ?? "?");
-        p.Action("Claim It Now", "Claim", () => { Sniper.SetTargetColor(Cheats.colorSniperTargetColor); if (PlayerControl.LocalPlayer != null) PlayerControl.LocalPlayer.CmdCheckColor(Cheats.colorSniperTargetColor); });
+        p.Action("Claim It Now", "Claim", () => { Sniper.SetTargetColor(Cheats.colorSniperTargetColor); if (PlayerControl.LocalPlayer != null) PlayerControl.LocalPlayer.CmdCheckColor(Cheats.colorSniperTargetColor); }).From("color", SniperColorPage);
 
         p.Heading("Tools");
         p.Action("Restore Default Avatar", "Restore", Avatar.RestoreAvatar);
@@ -290,7 +291,7 @@ internal static class LooksChatPages
             string error = Chat.Send(chatInput, HydraMenu.PresenceTracker.LocalPlayerName, PlayerTools.MyColorHex());
             if (error == null) chatInput = "";
             else MenuPlugin.Window.Say(PlayerTools.Plain(error));
-        });
+        }).From("message", s => chatInput = s);
         p.Info("").GetText = ChatStatus;
         p.Switch("Enable Notifications", () => Chat.notificationsEnabled, v => Chat.notificationsEnabled = v);
         p.Link("Translate to", LanguagePage, () => Translator.LanguageName);
@@ -321,12 +322,13 @@ internal static class LooksChatPages
     {
         p.Heading("Chat sender");
         p.Text("Message", () => Sender.Message ?? "", s => Sender.Message = s, Sender.MaxLength);
-        p.Action("Send Once", "Send", Sender.SendOnce);
+        p.Action("Send Once", "Send", Sender.SendOnce).From("message", s => Sender.Message = s);
         p.Switch("Spam", () => Sender.Spam, v => Sender.Spam = v, "Repeats the message on a timer.");
         // Each step of the bar multiplies, so the tiny intervals are as easy to pick as the long ones.
         float low = Mathf.Log(Sender.MinInterval), high = Mathf.Log(Sender.MaxInterval);
         p.Slider("Interval", () => (Mathf.Log(Mathf.Clamp(Sender.Interval, Sender.MinInterval, Sender.MaxInterval)) - low) / (high - low),
-            v => Sender.Interval = Mathf.Exp(low + v * (high - low)), 0f, 1f, 0.005f, _ => Interval(Sender.Interval));
+            v => Sender.Interval = Mathf.Exp(low + v * (high - low)), 0f, 1f, 0.005f, _ => Interval(Sender.Interval))
+            .From("seconds", s => { if (CommandText.Number(s, out float seconds)) Sender.Interval = Mathf.Clamp(seconds, Sender.MinInterval, Sender.MaxInterval); });
         p.Info("").GetText = () => !Sender.Spam ? "Spam is off." : string.IsNullOrWhiteSpace(Sender.Message) ? "Type a message to spam." : $"Spamming every {Interval(Sender.Interval)}.";
 
         p.Heading("Chat features");

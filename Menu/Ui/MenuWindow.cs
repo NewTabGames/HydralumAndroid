@@ -28,6 +28,7 @@ internal sealed class MenuWindow
     private Canvas canvas;
     private RectTransform root, panel, rail, bar, content, viewport, scrollLane, scrollMark, floating;
     private ControlStick controlStick;
+    private HudView hud;
     private ScrollRect scroll;
     private Image messageBox;
     private TextMeshProUGUI messageText;
@@ -49,6 +50,9 @@ internal sealed class MenuWindow
     private float stripHeight, tabsHeight;
     private Rect bodyAt;                             // the results or page, in dp from the top-left of the screen
     private Vector2 pillGrab;
+    private bool neon, darkText;                     // Neon Menu: the page in a window that can be dragged by its title
+    private Vector2 window;
+    private float headHeight;                        // its title and categories, above the bar with the tabs
     private float textFactor;
     private float pageWidth, barHeight = Style.Bar;
     private string barTabs;
@@ -80,6 +84,7 @@ internal sealed class MenuWindow
         this.categories = categories;
         category = categories[0];
         searchPage = new Page("Search", BuildSearch);
+        Commands.Categories = categories;
     }
 
     // ---- called by the plugin --------------------------------------------------------------------------------
@@ -94,15 +99,15 @@ internal sealed class MenuWindow
         if (Platform.Pill && string.IsNullOrEmpty(query)) AskSearch();
     }
 
-    // Opens on a page of Settings > Menu.
-    internal void OpenAt(Page page)
+    // Opens on a page of Settings > Menu, or on another tab (and a page on top of that).
+    internal void OpenAt(Page page, string categoryName = "Settings", string tabName = "Menu")
     {
         if (Kit.Font == null || UpdateTo != null) return;
         if (canvas == null || LayoutChanged()) BuildAll();      // now, because changing to another type forgets the open page
         IsOpen = true;
         panel.gameObject.SetActive(true);       // first, because text that isn't on the screen can't be measured to fit
-        Go("Settings", "Menu");
-        Push(page);
+        Go(categoryName, tabName);
+        if (page != null) Push(page);
     }
 
     internal void Close()
@@ -112,6 +117,7 @@ internal sealed class MenuWindow
         Platform.StopText();
         RememberScroll();
         if (panel != null) panel.gameObject.SetActive(false);
+        Theme.Changed();
         if (events != null) events.gameObject.SetActive(false);
         if (gameEvents != null) { try { if (gameEvents) gameEvents.enabled = true; } catch { } }
     }
@@ -123,11 +129,11 @@ internal sealed class MenuWindow
         if (UpdateTo != null) { TickUpdate(); return; }
         if (IsOpen && Platform.Pc) { Close(); OpenPc?.Invoke(); }       // it was just picked
 
-        bool showButton = (!IsOpen || side) && (HideFloating == null || !HideFloating());
+        bool covered = HideFloating != null && HideFloating(), showButton = (!IsOpen || ButtonStays) && !covered;
         if (floating.gameObject.activeSelf != showButton) floating.gameObject.SetActive(showButton);
         if (showButton) TickFloating(); else pressing = false;
 
-        if (IsOpen && Small) TickPill(); else holdingPill = false;
+        if (IsOpen && Moves) TickPill(); else holdingPill = false;
 
         // The dummy-control joystick shows while the menu is closed and Control is active, so you can watch the dummy.
         bool stick = false;
@@ -135,7 +141,14 @@ internal sealed class MenuWindow
         controlStick.SetActive(stick);
         if (stick && !holdingPill) controlStick.Tick();
 
-        if (!IsOpen) return;
+        if (IsOpen) Hud.Arrange(false);
+        hud.Tick(covered, notHuds ??= point => OverHud(point) || (floating.gameObject.activeSelf && FloatingPixels().Contains(point)), underMenu ??= UnderMenu);
+
+        if (!IsOpen)
+        {
+            if (hud.Active) Theme.Tick(root);
+            return;
+        }
         if (!panel.gameObject.activeSelf) panel.gameObject.SetActive(true);
         KeepInputOurs();
 
@@ -176,6 +189,27 @@ internal sealed class MenuWindow
         if (canvas == null) return false;
         if (ShowsUpdate) return true;
         if (!exact && (pressing || holdingPill)) return true;
+        return OverHud(point) || (hud != null && hud.Covers(point));
+    }
+
+    private Func<Vector2, bool> notHuds;
+    private Func<Rect, bool> underMenu;
+
+    // Whether the open menu is over this place (dp, from the bottom left).
+    private bool UnderMenu(Rect at)
+    {
+        if (!IsOpen || panel == null) return false;
+        if (Small)
+        {
+            var top = new Rect(at.x, screen.y / scale - at.yMax, at.width, at.height);
+            return HoldAt.Overlaps(top) || (BodyShown && bodyAt.Overlaps(top));
+        }
+        return PanelPixels().Overlaps(new Rect(at.position * scale, at.size * scale));
+    }
+
+    // What's drawn over the HUD buttons.
+    private bool OverHud(Vector2 point)
+    {
         if (controlStick != null && controlStick.Covers(point)) return true;
         if (IsOpen && panel != null)
         {
@@ -215,6 +249,7 @@ internal sealed class MenuWindow
             pressing = holdingPill = false;
             floating.gameObject.SetActive(false);
             controlStick.SetActive(false);
+            hud.Tick(true, null, null);
             updateScreen = UpdateScreen.Build(root, screen.x / scale, screen.y / scale, UpdateTo, () => Download(), () => Exit());
         }
         KeepInputOurs();
@@ -234,8 +269,14 @@ internal sealed class MenuWindow
         events = null;
     }
 
+    // While a chat command runs: where messages go when the menu is closed, and that there was one.
+    internal Action<string> Elsewhere;
+    internal Action Heard;
+
     internal void Say(string message)
     {
+        Heard?.Invoke();
+        if (!IsOpen && Elsewhere != null) { Elsewhere(message); return; }
         if (messageBox == null) return;
         messageText.text = message ?? "";
         float height = Kit.TextHeight(messageText, pageWidth - Style.Pad * 2 - (Small ? 0 : gap * 2)) + 20f;   // as tall as the message needs
@@ -243,6 +284,15 @@ internal sealed class MenuWindow
         else messageBox.rectTransform.offsetMax = new Vector2(-gap, gap + Mathf.Max(40f, height));
         messageBox.gameObject.SetActive(true);
         messageUntil = Time.unscaledTime + 3.5f + Mathf.Max(0, messageText.text.Length - 50) * 0.04f;
+    }
+
+    // Whether a message is on this part of the screen (pixels, from the bottom left).
+    internal bool MessageOn(Rect place)
+    {
+        if (!IsOpen || messageBox == null || !messageBox.gameObject.activeInHierarchy) return false;
+        RectTransform box = messageBox.rectTransform;
+        Vector2 low = root.InverseTransformPoint(box.TransformPoint(box.rect.min)), high = root.InverseTransformPoint(box.TransformPoint(box.rect.max));
+        return Rect.MinMaxRect(low.x * scale + screen.x / 2f, low.y * scale + screen.y / 2f, high.x * scale + screen.x / 2f, high.y * scale + screen.y / 2f).Overlaps(place);
     }
 
     // Opens a category's tab directly (used by the preview, and handy for shortcuts later).
@@ -303,7 +353,7 @@ internal sealed class MenuWindow
         catch { return ""; }
     }
 
-    private static List<Row> RowsOf(Page page)
+    internal static List<Row> RowsOf(Page page)
     {
         var builder = new PageBuilder();
         try { page.Build(builder); }
@@ -358,7 +408,7 @@ internal sealed class MenuWindow
 
     // ---- layout ----------------------------------------------------------------------------------------------
 
-    private bool LayoutChanged() => Platform.ScreenSize != screen || Platform.SafeArea != safe || Platform.Pill != pill || Platform.SideTabs != side || Platform.Transparent != transparent || Platform.Rounded != Style.Rounded || Platform.TextFactor != textFactor || Platform.FontName != fontName || PickScale() != scale;
+    private bool LayoutChanged() => Platform.ScreenSize != screen || Platform.SafeArea != safe || Platform.Pill != pill || Platform.SideTabs != side || Platform.Neon != neon || (neon && Theme.DarkText != darkText) || Platform.Transparent != transparent || Platform.Rounded != Style.Rounded || Platform.TextFactor != textFactor || Platform.FontName != fontName || PickScale() != scale;
 
     // Pixels per dp, from the screen's own density. Kept within a range where the menu still fits, because some
     // devices and emulators report a wrong density.
@@ -430,6 +480,12 @@ internal sealed class MenuWindow
         if (Platform.SideTabs && !side) { opened.Clear(); query = null; }
         pill = Platform.Pill;
         side = Platform.SideTabs;
+        neon = Platform.Neon;
+        Style.Neon = neon;
+        Theme.Prepare();
+        darkText = Theme.DarkText;
+        headHeight = 0;
+        heads.Clear();
         transparent = Platform.Transparent;
         Style.SeeThrough = transparent;
         Style.Rounded = Platform.Rounded;
@@ -446,9 +502,10 @@ internal sealed class MenuWindow
         canvas.sortingOrder = 30000;
         root.gameObject.AddComponent<GraphicRaycaster>();
 
+        hud = new HudView(root, scale, screen, safe);      // first, so everything else is over it
         controlStick = new ControlStick(root, scale);   // sizes are in dp like everything else; scale only reads the finger
         controlStick.SetActive(false);
-        if (Small) BuildSmall(); else BuildPanel();
+        if (Small) BuildSmall(); else if (neon) BuildNeon(); else BuildPanel();
         BuildFloating();       // last, so nothing covers it
         panel.gameObject.SetActive(IsOpen);
         if (said != null) { Say(said); messageUntil = saidUntil; }
@@ -495,8 +552,18 @@ internal sealed class MenuWindow
         bar = barBack.rectTransform;
         Kit.Across(bar, 0, Style.Bar, Style.RailWidth, 0);
 
+        BuildInside(inside);
+        BuildRail();
+        BuildBar();
+    }
+
+    private float PageLeft => neon ? 0 : Style.RailWidth;
+
+    // The page, its scroll strip and the messages: the same in the normal menu and Neon Menu.
+    private void BuildInside(RectTransform inside)
+    {
         viewport = Kit.Box("Page", inside, Style.Over(Style.Page), true).rectTransform;
-        Kit.Fill(viewport, Style.RailWidth, Style.Bar, 0, 0);
+        Kit.Fill(viewport, PageLeft, headHeight + Style.Bar, 0, 0);
         viewport.gameObject.AddComponent<RectMask2D>();
         content = Kit.Rect("Rows", viewport);
         Kit.Across(content, 0, 10f);
@@ -512,15 +579,103 @@ internal sealed class MenuWindow
         box.anchorMin = Vector2.zero;
         box.anchorMax = new Vector2(1, 0);
         box.pivot = new Vector2(0.5f, 0);
-        box.offsetMin = new Vector2(Style.RailWidth + gap, gap);
+        box.offsetMin = new Vector2(PageLeft + gap, gap);
         box.offsetMax = new Vector2(-gap, gap + 40f);
         Kit.Round(messageBox, Style.ButtonRadius);
         messageText = Kit.Label("Text", messageBox.transform, "", Style.SmallSize, Style.Text, wrap: true);
         Kit.Fill(messageText.rectTransform, Style.Pad, 0, Style.Pad, 0);
         messageBox.gameObject.SetActive(false);
+    }
 
+    // Neon Menu: a window with a bright border. Its title and the categories are along the top, then the tabs and the page.
+    private const float NeonBorder = 2f;
+
+    private void BuildNeon()
+    {
+        // There's always room for the Hydralum button on one of its sides
+        float roomX = Mathf.Min(safe.width / scale - PillEdge * 2, screen.x / scale - (FloatWidth + PillGap + 1f) * 2), roomY = safe.height / scale - PillEdge * 2;
+        window = new Vector2(Mathf.Min(Mathf.Clamp(screen.x / scale * 0.6f, 440f, 640f), roomX), Mathf.Min(Mathf.Clamp(screen.y / scale * 0.9f, 300f, 540f) * Style.Share, roomY));
+        pageWidth = window.x;
+        rail = body = strip = pageTabs = null;
+
+        Image back = Kit.Box("Neon", root, Style.Behind, true);
+        Kit.Round(back, Style.PanelRadius);
+        panel = back.rectTransform;
+        backs.Add(back);
+        Rect free = PillRoom;
+        PlacePill(new Vector2(free.x + SavedPlace.x * free.width, free.y + (1f - SavedPlace.y) * free.height));
+
+        const float side = 76f;
+        Image title = Kit.Box("Title", panel, Style.Tab, true);
+        Kit.Round(title, Style.PanelRadius, Corners.Top);
+        Kit.Across(title.rectTransform, 0, Style.Bar);
+        var name = Kit.Label("Text", title.transform, "Hydralum", Style.TextSize, Style.Text, TextAlignmentOptions.Center);
+        Kit.Fill(name.rectTransform, side, 0, side, 0);
+        Kit.Fit(name, Style.TextSize, window.x - side * 2, Style.Bar);
+        TitleButton("Search", title.transform, false, side, Style.Accent, () => { Search(""); BuildRail(); AskSearch(); });
+        TitleButton("Close", title.transform, true, side, Style.Muted, Close);
+
+        BuildHeads();
+        Image barBack = Kit.Box("Bar", panel, Style.Rail, true);
+        bar = barBack.rectTransform;
+        Kit.Across(bar, headHeight, Style.Bar);
+        BuildInside(panel);
+        Kit.Outline(panel, NeonBorder, Style.PanelRadius);        // last, so the page can't cover it
         BuildRail();
         BuildBar();
+    }
+
+    private void TitleButton(string text, Transform title, bool right, float width, Color color, Action click)
+    {
+        Image button = Kit.Button(text, title, Color.clear, () => { if (!movedPill) click(); });
+        if (right) Kit.TopRight(button.rectTransform, 4f, 4f, width - 8f, Style.Bar - 8f);
+        else Kit.TopLeft(button.rectTransform, 4f, 4f, width - 8f, Style.Bar - 8f);
+        var label = Kit.Label("Text", button.transform, text, Style.SmallSize, color, TextAlignmentOptions.Center);
+        Kit.Fill(label.rectTransform);
+        Kit.Fit(label, Style.SmallSize, width - 12f, Style.Bar - 8f);
+    }
+
+    // The categories, on as many lines as they need. The open one is filled with the accent colour.
+    private readonly List<(Category category, TextMeshProUGUI name, GameObject fill)> heads = new();
+
+    private void BuildHeads()
+    {
+        const float edge = 8f, between = 3f;
+        RectTransform into = Kit.Rect("Categories", panel);
+        var places = new List<(Image item, TextMeshProUGUI name, int tab, Rect place)>();
+        for (int i = 0; i < categories.Count; i++)
+        {
+            Category to = categories[i];
+            Image item = Kit.Button(to.Name, into, Style.Tab, () => Choose(to, TabIndex(to)));
+            Image fill = Kit.Box("Current", item.transform, Style.Accent);
+            Kit.Round(fill, Style.ButtonRadius);
+            Kit.Fill(fill.rectTransform);
+            var name = Kit.Label("Text", item.transform, to.Name, TabFits[0].size, Style.Text, TextAlignmentOptions.Center);
+            fill.gameObject.SetActive(false);
+            places.Add((item, name, i, default));
+            heads.Add((to, name, fill.gameObject));
+        }
+        var fit = PlaceTabs(places, window.x - edge * 2);
+        foreach (var (item, name, _, place) in places)
+        {
+            name.fontSize = fit.size;
+            Kit.TopLeft(item.rectTransform, place.x + between, place.y + between, place.width - between * 2, place.height - between * 2);
+            Kit.Fill(name.rectTransform);
+        }
+        float height = fit.lines == 1 ? Style.Bar : fit.lines * TabLine;
+        Kit.Across(into, Style.Bar + between, height, edge, edge);
+        headHeight = Style.Bar + height + between * 2;
+    }
+
+    private void MarkHead()
+    {
+        foreach (var (of, name, fill) in heads)
+        {
+            bool current = of == category && query == null;
+            if (fill.activeSelf != current) fill.SetActive(current);
+            name.color = current && darkText ? Style.DarkText : Style.Text;
+        }
+        Theme.Changed();
     }
 
     // The small menus leave most of the screen to the game, and can be dragged anywhere.
@@ -531,13 +686,15 @@ internal sealed class MenuWindow
 
     private bool Small => pill || side;
     private Vector2 HoldSize => side ? new Vector2(StripWidth, stripHeight) : new Vector2(pageWidth, Style.Bar);     // the part that's always there
-    private Rect HoldAt => new Rect(new Vector2(panel.anchoredPosition.x, pillTop), HoldSize);
+    private bool Moves => Small || neon;
+    private Vector2 MoveSize => neon ? window : HoldSize;
+    private Rect HoldAt => new Rect(new Vector2(panel.anchoredPosition.x, pillTop), neon ? new Vector2(window.x, Style.Bar) : HoldSize);     // what it's dragged by
     private Vector2 FromTop(Vector2 point) => new Vector2(point.x, screen.y - point.y) / scale;
 
     private Vector2 SavedPlace         // 0..1 of the free space, like the floating button
     {
-        get => side ? Platform.StripPlace : Platform.PillPlace;
-        set { if (side) Platform.StripPlace = value; else Platform.PillPlace = value; }
+        get => neon ? Platform.NeonPlace : side ? Platform.StripPlace : Platform.PillPlace;
+        set { if (neon) Platform.NeonPlace = value; else if (side) Platform.StripPlace = value; else Platform.PillPlace = value; }
     }
 
     private void BuildSmall()
@@ -801,7 +958,7 @@ internal sealed class MenuWindow
         get
         {
             float left = safe.x / scale + PillEdge, top = (screen.y - safe.yMax) / scale + PillEdge;
-            return Rect.MinMaxRect(left, top, Mathf.Max(left, safe.xMax / scale - PillEdge - HoldSize.x), Mathf.Max(top, (screen.y - safe.y) / scale - PillEdge - HoldSize.y));
+            return Rect.MinMaxRect(left, top, Mathf.Max(left, safe.xMax / scale - PillEdge - MoveSize.x), Mathf.Max(top, (screen.y - safe.y) / scale - PillEdge - MoveSize.y));
         }
     }
 
@@ -811,11 +968,11 @@ internal sealed class MenuWindow
         at = new Vector2(Mathf.Clamp(at.x, free.x, free.xMax), Mathf.Clamp(at.y, free.y, free.yMax));
         if (side) at.x = MakeRoomForPage(at.x, free);
         pillTop = at.y;
-        Kit.TopLeft(panel, at.x, at.y, HoldSize.x, HoldSize.y);
+        Kit.TopLeft(panel, at.x, at.y, MoveSize.x, MoveSize.y);
         if (body != null) SizeBody(wanted);
     }
 
-    // Slide the bar or strip to move it. Its buttons still work with a tap, but not at the end of a slide.
+    // Slide the bar, strip or title to move it. Its buttons still work with a tap, but not at the end of a slide.
     private void TickPill()
     {
         Platform.Pointer(out Vector2 point, out bool down, out bool held);
@@ -906,6 +1063,7 @@ internal sealed class MenuWindow
 
     private void BuildRail()
     {
+        if (neon) { MarkHead(); return; }
         if (rail == null) return;
         if (lines.Count == 0)
         {
@@ -949,24 +1107,25 @@ internal sealed class MenuWindow
         Clear(bar);
         if (pill) { BuildPillBar(); return; }
 
-        const float searchWidth = 70f;
+        float searchWidth = neon ? 0 : 70f;       // Neon Menu has it in its title
+        const float cancelWidth = 70f;
         SetBarHeight(Style.Bar);
         barTabs = ShownTabs();
         if (query != null && opened.Count == 0)
         {
             Image field = Kit.Button("Query", bar, Style.Over(Style.Rail), AskSearch);
-            Kit.Fill(field.rectTransform, 0, 0, searchWidth, 0);
+            Kit.Fill(field.rectTransform, 0, 0, cancelWidth, 0);
             bool empty = query.Length == 0;
             var text = Kit.Label("Text", field.transform, empty ? "Search" : query, Style.TextSize, empty ? Style.Muted : Style.Text);
             Kit.Fill(text.rectTransform, Style.Pad, 0, 4f, 0);
-            Kit.Fit(text, Style.TextSize, pageWidth - searchWidth - Style.Pad - 4f, Style.Bar);
-            BarButton("Cancel", searchWidth, () => Choose(category, TabIndex(category)));
+            Kit.Fit(text, Style.TextSize, pageWidth - cancelWidth - Style.Pad - 4f, Style.Bar);
+            BarButton("Cancel", cancelWidth, () => Choose(category, TabIndex(category)));
             return;
         }
 
         if (opened.Count > 0)
         {
-            SearchButton(searchWidth);
+            if (!neon) SearchButton(searchWidth);
             BuildBack(bar, pageWidth - searchWidth);
             return;
         }
@@ -975,7 +1134,7 @@ internal sealed class MenuWindow
         Kit.Fill(view, 0, 0, searchWidth, 0);
         int lines = BuildTabs(view, pageWidth - searchWidth);
         SetBarHeight(lines == 1 ? Style.Bar : lines * TabLine);
-        SearchButton(searchWidth);
+        if (!neon) SearchButton(searchWidth);
         tabsKey = TabsKey;
     }
 
@@ -1099,13 +1258,13 @@ internal sealed class MenuWindow
     private void SetBarHeight(float height)
     {
         barHeight = height;
-        Kit.Across(bar, 0, height, Style.RailWidth, 0);
-        Kit.Fill(viewport, Style.RailWidth, height, 0, 0);
+        Kit.Across(bar, headHeight, height, PageLeft, 0);
+        Kit.Fill(viewport, PageLeft, headHeight + height, 0, 0);
         scrollLane.anchorMin = new Vector2(1, 0);
         scrollLane.anchorMax = Vector2.one;
         scrollLane.pivot = new Vector2(1, 0.5f);
         scrollLane.offsetMin = new Vector2(-LaneWidth, 0);
-        scrollLane.offsetMax = new Vector2(0, -height);
+        scrollLane.offsetMax = new Vector2(0, -headHeight - height);
     }
 
     // Some tabs come and go with a setting, so the bar is made again when this changes.
@@ -1359,9 +1518,9 @@ internal sealed class MenuWindow
             if (row.Top < bottom && row.Top + row.Height > top) row.Refresh();
     }
 
-    private float PageHeight => Small ? bodyHeight - tabsHeight : screen.y / scale - gap * 2 - barHeight;
+    private float PageHeight => Small ? bodyHeight - tabsHeight : (neon ? window.y : panelHeight) - headHeight - barHeight;
     private float PageMost => Small ? Mathf.Max(screen.y / scale * 0.62f, stripHeight) : PageHeight;       // as tall as it can get
-    private float PageTop => Small ? bodyAt.y + tabsHeight : gap + barHeight;     // from the top of the screen
+    private float PageTop => Small ? bodyAt.y + tabsHeight : (neon ? pillTop : (screen.y / scale - panelHeight) / 2f) + headHeight + barHeight;     // from the top of the screen
 
     private void RememberScroll()
     {
@@ -1424,17 +1583,18 @@ internal sealed class MenuWindow
         {
             return new Rect((bodyAt.xMax - LaneWidth) * scale, screen.y - (PageTop + PageHeight) * scale, LaneWidth * scale, PageHeight * scale);
         }
-        float right = Style.Rounded ? PanelPixels().xMax : safe.xMax;
-        return new Rect(right - LaneWidth * scale, gap * scale, LaneWidth * scale, PageHeight * scale);
+        float right = Style.Rounded || neon ? PanelPixels().xMax : safe.xMax;
+        return new Rect(right - LaneWidth * scale, screen.y - (PageTop + PageHeight) * scale, LaneWidth * scale, PageHeight * scale);
     }
 
     // ---- floating button -------------------------------------------------------------------------------------
 
     private const float FloatWidth = 56f, FloatHeight = 56f;
+    private bool ButtonStays => side || neon;       // it closes these too
 
     private void BuildFloating()
     {
-        Image back = Kit.Box("OpenButton", root, new Color(Style.SolidRail.r, Style.SolidRail.g, Style.SolidRail.b, 0.88f), side);      // if it's over an open page, that mustn't get the tap too
+        Image back = Kit.Box("OpenButton", root, new Color(Style.SolidRail.r, Style.SolidRail.g, Style.SolidRail.b, 0.88f), ButtonStays);      // if it's over an open page, that mustn't get the tap too
         floating = back.rectTransform;
         floating.anchorMin = floating.anchorMax = floating.pivot = Vector2.zero;
         floating.sizeDelta = new Vector2(FloatWidth, FloatHeight);
@@ -1458,14 +1618,14 @@ internal sealed class MenuWindow
     // Where it was left. Kept as 0..1 of the free space, so it survives a different screen size.
     private Vector2 FloatHome => new Vector2(Platform.FloatingPlace.x * FreeX, Platform.FloatingPlace.y * FreeY);
 
-    // While Side Tabs is open the button steps aside if the strip or page would be under it, to the nearest free spot.
+    // While Side Tabs or Neon Menu is open the button steps aside if the menu would be under it, to the nearest free spot.
     // Nothing is saved, so it goes back once there's room.
     private void KeepFloatingClear()
     {
         Vector2 home = FloatHome, best = home;
         if (IsOpen && panel != null)
         {
-            var taken = new List<Rect> { FromBottom(HoldAt) };
+            var taken = new List<Rect> { neon ? FromBottom(new Rect(HoldAt.position, window)) : FromBottom(HoldAt) };
             if (BodyShown) taken.Add(FromBottom(bodyAt));
             bool Free(Vector2 at) => at.x >= 0 && at.y >= 0 && at.x <= FreeX && at.y <= FreeY && !taken.Any(t => t.Overlaps(new Rect(at.x, at.y, FloatWidth, FloatHeight)));
             if (!Free(home))
@@ -1494,10 +1654,10 @@ internal sealed class MenuWindow
     private void PlaceFloating(Vector2 at)
         => floating.anchoredPosition = new Vector2(Mathf.Clamp(at.x, 0, FreeX), Mathf.Clamp(at.y, 0, FreeY));
 
-    // Tap to open (or close Side Tabs), slide to move.
+    // Tap to open (or close Side Tabs and Neon Menu), slide to move.
     private void TickFloating()
     {
-        if (side && !pressing) KeepFloatingClear();
+        if (ButtonStays && !pressing) KeepFloatingClear();
         Platform.Pointer(out Vector2 point, out bool down, out bool held);
         if (down && FloatingPixels().Contains(point))
         {
@@ -1529,6 +1689,7 @@ internal sealed class MenuWindow
 
     private Rect PanelPixels()
     {
+        if (neon) return new Rect(panel.anchoredPosition.x * scale, screen.y - (pillTop + window.y) * scale, window.x * scale, window.y * scale);
         float width = panel.sizeDelta.x * scale, at = panel.anchoredPosition.x * scale;
         return new Rect(screen.x - width + at, (screen.y - panelHeight * scale) / 2f, width, panelHeight * scale);
     }

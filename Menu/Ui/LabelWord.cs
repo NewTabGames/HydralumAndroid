@@ -11,27 +11,28 @@ internal sealed class LabelWord
     private TMP_Text label;
     private string games, mine;     // null while the game's own word is there
 
-    // `wordFor` gets the game's word. When it gives an empty one, the game's comes back.
-    internal void Update(TMP_Text now, Func<string, string> wordFor)
+    // `wordFor` gets the game's word. When it gives an empty one, the game's comes back. True when the label changed.
+    internal bool Update(TMP_Text now, Func<string, string> wordFor)
     {
         if (now != label)       // every game makes new buttons
         {
             label = now;
             games = mine = null;
         }
-        if (now == null) return;
-        string there = now.text ?? "";
+        if (now == null) return false;
+        string there = now.text ?? "", before = there;
         if (there != mine) games = there;       // the game wrote its own again, maybe another one
         string word = wordFor(games);
         if (word.Length == 0)
         {
-            if (mine != null && there == mine) now.text = games;
+            if (mine != null && there == mine) now.text = there = games;
             games = mine = null;
         }
         else
         {
-            if (there != word) now.text = word;
+            if (there != word) now.text = there = word;
             mine = word;
         }
+        return there != before;
     }
 }

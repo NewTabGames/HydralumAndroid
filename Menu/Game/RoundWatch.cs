@@ -13,6 +13,8 @@ internal sealed class RoundWatch
     internal const float RolesWait = 10f, MapWait = 15f, NoRoleWait = 40f;
     // Every step of a healthy intro is far shorter. One that failed doesn't come back, so that needs no waiting.
     internal const float StepWait = 20f, FailedWait = 2f;
+    // Hide and Seek shows its seeker for this long and then counts down, all as one step.
+    internal const float SeekerShown = 6f;
 
     internal float SinceMap { get; private set; }
     internal float SinceStep { get; private set; }
@@ -35,14 +37,15 @@ internal sealed class RoundWatch
 
     internal void Failed() => failed = Intro;
 
-    internal Do Tick(float time, bool ownRole)
+    // countdown: how long Hide and Seek counts down for, 0 in a normal game.
+    internal Do Tick(float time, bool ownRole, float countdown = 0)
     {
         SinceMap += time;
         if (Intro)
         {
             SinceStep += time;
             if (failed) sinceFailed += time;
-            return SinceStep >= StepWait || sinceFailed >= FailedWait ? Do.SkipIntro : Do.Nothing;
+            return SinceStep >= (countdown > 0 ? StepWait + SeekerShown + countdown : StepWait) || sinceFailed >= FailedWait ? Do.SkipIntro : Do.Nothing;
         }
         sinceRole = ownRole ? sinceRole + time : 0;
         if (sinceRole >= RolesWait && SinceMap >= MapWait) return Do.StartIntro;

@@ -72,6 +72,17 @@ internal static class PlayersPages
 
     // ---- one player, or a group ------------------------------------------------------------------------------
 
+    // For chat commands: one player's page, plus what other tabs do to a player. Listing shows every row without anyone
+    // being here.
+    internal static bool Listing;
+    internal static Action<PageBuilder, PlayerControl> Extras;
+
+    internal static Page ForCommand(PlayerControl it) => new("Player", p =>
+    {
+        ActionsPage("Player", () => PlayerTools.Here(it) ? new List<PlayerControl> { it } : new List<PlayerControl>(), single: true).Build(p);
+        Extras?.Invoke(p, it);
+    });
+
     private static Page ActionsPage(string title, Func<List<PlayerControl>> who, bool single)
     {
         Page teleport = new("Teleport Them", p => TeleportThem(p, who), () => $"{who().Count > 0} {PlayerTools.InGame}");
@@ -79,8 +90,8 @@ internal static class PlayersPages
         Page fakes = new("Fake Sabotages", p => FakeSabotages(p, who), () => $"{who().Count > 0} {PlayerTools.InGame}");
         Page info = new("Info", p =>
         {
-            if (who().Count == 0) { p.Info("This player left."); return; }
-            PlayerControl it = who()[0];
+            if (who().Count == 0 && !Listing) { p.Info("This player left."); return; }
+            PlayerControl it = who().FirstOrDefault();
             p.Info("").GetText = () => PlayerTools.ShownInfo(it);
             p.Action("All of This", "Copy", () => PlayerTools.CopyInfo(it));
         }, () => $"{who().Count > 0} {PlayerTools.InGame}");
@@ -89,11 +100,11 @@ internal static class PlayersPages
         return new Page(title, p =>
         {
             List<PlayerControl> now = who();
-            if (now.Count == 0) { p.Info(single ? "This player left." : "Everyone you selected left."); return; }
+            if (now.Count == 0 && !Listing) { p.Info(single ? "This player left." : "Everyone you selected left."); return; }
 
             if (single)
             {
-                PlayerControl it = now[0];
+                PlayerControl it = now.FirstOrDefault();
                 p.Link("Info", info, () => PlayerTools.Here(it) ? PlayerTools.About(it) : "");
 
                 p.Heading("Follow");
@@ -107,8 +118,8 @@ internal static class PlayersPages
                 p.Switch("Pet Player", () => Routines.petPlayer.target == it, v => { Routines.petPlayer.target = v ? it : null; Routines.petPlayer.Enabled = v; });
                 p.Switch("Whisper", () => Mods.whisper.target == it, v => { Mods.whisper.target = v ? it : null; Mods.whisper.Enabled = v; }, "Your chat messages only go to this player.");
                 Row reportAs = p.Switch("Auto Report Bodies As", () => Mods.autoReportBodies.target == it, v => Mods.autoReportBodies.SetTarget(v ? it : null),
-                    it.AmOwner ? "You report every new body, wherever it is." : "Every new body gets reported by this player.");
-                if (!it.AmOwner) reportAs.Host();
+                    it != null && it.AmOwner ? "You report every new body, wherever it is." : "Every new body gets reported by this player.");
+                if (it != null && !it.AmOwner) reportAs.Host();
             }
             else p.Info(string.Join(", ", now.Select(PlayerTools.Name)));
 
@@ -171,13 +182,13 @@ internal static class PlayersPages
 
     private static void TeleportThem(PageBuilder p, Func<List<PlayerControl>> who)
     {
-        if (who().Count == 0) { p.Info("No one is left."); return; }
+        if (who().Count == 0 && !Listing) { p.Info("No one is left."); return; }
         p.Action("To You", "Bring", () => PlayerTools.BringToYou(who())).Host();
-        if (who().Count == 1) p.Action("Everyone to Them", "Bring", () => { if (who().Count > 0) PlayerTools.BringEveryone(who()[0]); }).Host();
+        if (who().Count == 1 || Listing) p.Action("Everyone to Them", "Bring", () => { if (who().Count > 0) PlayerTools.BringEveryone(who()[0]); }).Host();
 
         p.Heading("Vents");
         p.Link("Vent", VentPage, VentName);
-        p.Action("To That Vent", "Send", () => PlayerTools.SendToVent(who(), vent));
+        p.Action("To That Vent", "Send", () => PlayerTools.SendToVent(who(), vent)).From("vent", VentPage);
         p.Action("To a Random Vent", "Send", () => PlayerTools.SendToRandomVents(who()));
     }
 
@@ -209,14 +220,14 @@ internal static class PlayersPages
     private static void FakeSabotages(PageBuilder p, Func<List<PlayerControl>> who)
     {
         Func<List<PlayerControl>> fooled = () => PlayerTools.CanBeFooled(who());
-        if (fooled().Count == 0) { p.Info("This doesn't work on you or the host."); return; }
-        if (!PlayerTools.InGame) { p.Info("The game has to have started."); return; }
+        if (fooled().Count == 0 && !Listing) { p.Info("This doesn't work on you or the host."); return; }
+        if (!PlayerTools.InGame && !Listing) { p.Info("The game has to have started."); return; }
 
         p.Info("Only they see these.");
         p.Action("Reactor / Meltdown", "Fake", () => Each(fooled, Fakes.FakeReactor));
         p.Action("Oxygen", "Fake", () => Each(fooled, Fakes.FakeOxygen));
         p.Action("Comms", "Fake", () => Each(fooled, Fakes.FakeComms));
-        if (PlayerTools.HasMushrooms) p.Action("Mushroom Mixup", "Fake", () => Each(fooled, Fakes.FakeMushroom));
+        if (PlayerTools.HasMushrooms || Listing) p.Action("Mushroom Mixup", "Fake", () => Each(fooled, Fakes.FakeMushroom));
 
         p.Heading("Doors");
         p.Action("All Doors", "Close", () => Each(fooled, Fakes.CloseAllDoors));
@@ -242,7 +253,7 @@ internal static class PlayersPages
 
     private static void AsHost(PageBuilder p, Func<List<PlayerControl>> who, bool single)
     {
-        if (who().Count == 0) { p.Info("No one is left."); return; }
+        if (who().Count == 0 && !Listing) { p.Info("No one is left."); return; }
         p.HostPage();
 
         p.Switch("Disco Mode", () => PlayerTools.AllIn(Routines.discoHost.targets, who()), v => Routines.discoHost.Enabled = PlayerTools.Put(Routines.discoHost.targets, who(), v));
@@ -276,13 +287,13 @@ internal static class PlayersPages
 
         p.Heading("Look");
         p.Link("Color", ColorPage, ColorName);
-        p.Action("Give That Color", "Set", () => Each(who, it => PlayerTools.SetColor(it, color)));
+        p.Action("Give That Color", "Set", () => Each(who, it => PlayerTools.SetColor(it, color))).From("color", ColorPage);
         p.Text("Level", () => level, s => level = s, 10).Typing = Typing.Digits;
         p.Action("Give That Level", "Set", () =>
         {
             if (long.TryParse(level, out long number)) Each(who, it => PlayerTools.SetLevel(it, number));
             else MenuPlugin.Window.Say("Type a level first.");
-        }, "On official servers only after the game has started.").Also("Funny", () => level = "69420");
+        }, "On official servers only after the game has started.").Also("Funny", () => level = "69420").From("level", s => level = s);
     }
 
     // ---- everyone --------------------------------------------------------------------------------------------
@@ -309,7 +320,7 @@ internal static class PlayersPages
 
         p.Heading("Vents");
         p.Link("Vent", VentPage, VentName);
-        p.Action("Everyone to That Vent", "Send", () => PlayerTools.SendToVent(Moved(), vent));
+        p.Action("Everyone to That Vent", "Send", () => PlayerTools.SendToVent(Moved(), vent)).From("vent", VentPage);
         p.Action("Everyone to Random Vents", "Send", () => PlayerTools.SendToRandomVents(Moved()));
         p.Switch("Teleport Flooder", () => Routines.teleportSpammer.targets.Count > 0, v =>
         {
@@ -334,7 +345,7 @@ internal static class PlayersPages
         p.Switch("Disable Spore Triggers", () => Mods.disableSporeTriggers.Enabled, v => Mods.disableSporeTriggers.Enabled = v);
         p.Switch("Spam Influencer Cues", () => Routines.spamInfluencerCues.Enabled, v => Routines.spamInfluencerCues.Enabled = v);
         p.Text("Lobby Timer (seconds)", () => lobbyTimer, s => lobbyTimer = s, 9).Typing = Typing.Digits;
-        p.Action("Show That Timer", "Set", () => PlayerTools.SetLobbyTimer(lobbyTimer));
+        p.Action("Show That Timer", "Set", () => PlayerTools.SetLobbyTimer(lobbyTimer)).From("seconds", s => lobbyTimer = s);
     }
 
     private static List<PlayerControl> Moved() => PlayerTools.All().Where(p => !p.AmOwner || !Routines.teleportSpammer.excludeSelf).ToList();
@@ -383,7 +394,11 @@ internal static class PlayersPages
 
     // ---- votekick --------------------------------------------------------------------------------------------
 
-    private static string VoteState() => PlayerTools.State() + Votes.GetVotesAgainstMe() + Votes.IsVotekickRejoinLoopRunning + ForceHost.ForceHostRunning + string.Join(",", Others().Select(p => $"{Votes.GetVoteCount(p.Data.ClientId)}{Votes.HasVotedThisSession(p.Data.ClientId)}"));
+    private static string VoteState() => PlayerTools.State() + Votes.GetVotesAgainstMe() + Votes.IsVotekickRejoinLoopRunning + (LoopStatus().Length > 0) + ForceHost.ForceHostRunning + string.Join(",", Others().Select(p => $"{Votes.GetVoteCount(p.Data.ClientId)}{Votes.HasVotedThisSession(p.Data.ClientId)}"));
+
+    // What the votekick loop is doing, or how it ended.
+    private static string LoopStatus()
+        => Votes.IsVotekickRejoinLoopRunning || Platform.InLobbyOrGame ? PlayerTools.Plain(Votes.VotekickRejoinStatus ?? "") : "";
 
     // The host first, then by name.
     private static List<PlayerControl> Others() => PlayerTools.All().Where(p => !p.AmOwner)
@@ -400,6 +415,7 @@ internal static class PlayersPages
         p.Info("Rejoining over and over now hits the game's lobby-request limit, so these mostly don't work anymore. Kept anyway.");
         p.Switch("Votekick & Rejoin Loop", () => Votes.IsVotekickRejoinLoopRunning,
             v => { if (v) Votes.StartVotekickRejoinLoop(); else Votes.StopVotekickRejoinLoop(); });
+        if (LoopStatus().Length > 0) p.Info("").GetText = LoopStatus;
         p.Action("Votekick Everyone Once", "Vote", Votes.VotekickAllNow);
         p.Switch("Force Host", () => ForceHost.ForceHostRunning,
             v => { if (v) ForceHost.StartForceHost(); else ForceHost.StopForceHost(); },

@@ -41,6 +41,14 @@ internal static class PlayerTools
     }
 
     internal static bool Here(PlayerControl p) => p != null && p.Data != null && !p.Data.Disconnected;
+    // The closest player who's alive, or the closest ghost when no one else is.
+    internal static PlayerControl Nearest()
+    {
+        if (PlayerControl.LocalPlayer == null) return null;
+        Vector2 from = PlayerControl.LocalPlayer.transform.position;
+        return All().Where(p => !p.AmOwner).OrderBy(p => p.Data.IsDead).ThenBy(p => ((Vector2)p.transform.position - from).sqrMagnitude).FirstOrDefault();
+    }
+
     internal static bool IsHost(PlayerControl p) => AmongUsClient.Instance != null && p.OwnerId == AmongUsClient.Instance.HostId;
 
     // Names can carry text tags (colours, sizes); the menu shows them plain.
@@ -331,6 +339,23 @@ internal static class PlayerTools
             colors.Add((c.ToString(), (byte)id, id < Palette.PlayerColors.Length ? (Color)Palette.PlayerColors[id] : Color.black));
         }
         return colors;
+    }
+
+    // What a player's color is called, in English and in the game's language.
+    internal static string[] ColorNames(PlayerControl p)
+    {
+        int id = p.Data.DefaultOutfit != null ? p.Data.DefaultOutfit.ColorId : -1;
+        if (id < 0) return Array.Empty<string>();
+        string english = Colors().FirstOrDefault(c => c.id == id).name, shown = null;
+        try { shown = Palette.GetColorName(id); } catch { }
+        return new[] { english, shown }.Where(n => !string.IsNullOrEmpty(n)).ToArray();
+    }
+
+    // The same as Leave in the game's own pause menu.
+    internal static void Leave()
+    {
+        if (!Platform.InLobbyOrGame || AmongUsClient.Instance == null) { Say("You're not in a lobby or game."); return; }
+        AmongUsClient.Instance.ExitGame(DisconnectReasons.ExitGame);
     }
 
     private static void Say(string message) => MenuPlugin.Window.Say(message);

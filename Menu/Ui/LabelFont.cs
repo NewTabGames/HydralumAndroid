@@ -13,8 +13,11 @@ internal sealed class LabelFont
     private Material look, myLook;          // the game's outline and colours, and those on the other font
     private readonly List<(Material Look, Material Mine)> made = new();        // the game switches between a few on one label
 
-    // No font puts the game's back.
-    internal void Update(TMP_Text now, TMP_FontAsset font)
+    // The font the game gave this label
+    internal TMP_FontAsset Games(TMP_Text now) => now == null ? null : now == label && games != null ? games : now.font;
+
+    // No font puts the game's back. True when the label changed.
+    internal bool Update(TMP_Text now, TMP_FontAsset font)
     {
         if (now != label)       // every game makes new buttons
         {
@@ -22,7 +25,7 @@ internal sealed class LabelFont
             label = now;
             Forget();
         }
-        if (now == null || (font == null && games == null)) return;
+        if (now == null || (font == null && games == null)) return false;
         if (font == null)
         {
             Material last = now.fontSharedMaterial;
@@ -30,13 +33,14 @@ internal sealed class LabelFont
             now.font = games;
             now.fontSharedMaterial = look;
             Forget();
-            return;
+            return true;
         }
 
         Material there = now.fontSharedMaterial;
         if (games == null) { games = now.font; look = there; }
         else if (there != myLook) look = there;     // the game picked one for its own font again
-        if (mine != font)
+        bool other = mine != font;
+        if (other)
         {
             now.font = font;
             Clear();
@@ -45,6 +49,7 @@ internal sealed class LabelFont
         }
         myLook = On(font);
         if (there != myLook) now.fontSharedMaterial = myLook;
+        return other;
     }
 
     private Material On(TMP_FontAsset font)

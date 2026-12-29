@@ -1,5 +1,5 @@
-// The menu's accent colour: green, or the theme that was picked. Solid colours stay still; gradients and rainbow move
-// through everything that's drawn in the accent colour, a little later the further down it is.
+// The menu's accent colour: green (purple in Neon Menu), or the theme that was picked. Solid colours stay still;
+// gradients and rainbow move through everything that's drawn in the accent colour, a little later the further down it is.
 
 using System;
 using System.Collections.Generic;
@@ -13,13 +13,14 @@ namespace HydralumMobile;
 internal static class Theme
 {
     private static readonly Color Normal = new Color(0x3F / 255f, 0xA7 / 255f, 0x7A / 255f);
+    private static readonly Color Purple = new Color(0xA5 / 255f, 0x4B / 255f, 1f);
     private const float MoveEvery = 0.04f;
 
-    private sealed class Item { internal Graphic On; internal float Down; internal bool Placed, Hidden; }
+    private sealed class Item { internal Graphic On; internal float Down, Alpha; internal bool Placed, Hidden; }
 
     private static readonly List<Item> items = new();
     private static string read;
-    private static bool rainbow;
+    private static bool rainbow, neon;
     private static Color[] colors = { Normal };
     private static float nextMove;
     private static bool repaint, look;
@@ -30,10 +31,13 @@ internal static class Theme
     // A white knob can't be seen on a very light theme. Decided once per theme, so it doesn't flicker on one that moves.
     internal static bool DarkKnobs { get; private set; }
 
-    internal static void Add(Graphic graphic)
+    // White text can't be read on a light one either (Neon Menu writes on the accent colour).
+    internal static bool DarkText { get; private set; }
+
+    internal static void Add(Graphic graphic, float alpha = 1f)
     {
-        items.Add(new Item { On = graphic, Hidden = Unseen });
-        graphic.color = At(0);
+        items.Add(new Item { On = graphic, Hidden = Unseen, Alpha = alpha });
+        graphic.color = Seen(At(0), alpha);
         if (!Unseen) nextMove = 0;
     }
 
@@ -43,7 +47,7 @@ internal static class Theme
     // Reads the theme before anything is made with it, so not everything has to be painted again when the menu opens.
     internal static void Prepare()
     {
-        if (Platform.Theme == read && Platform.Rainbow == rainbow) return;
+        if (Platform.Theme == read && Platform.Rainbow == rainbow && Platform.Neon == neon) return;
         Read();
         repaint = true;
     }
@@ -76,9 +80,11 @@ internal static class Theme
         {
             if (item.Hidden) continue;
             if (moves && !item.Placed) { item.Down = -root.InverseTransformPoint(item.On.transform.position).y; item.Placed = true; }
-            item.On.color = At(item.Down);
+            item.On.color = Seen(At(item.Down), item.Alpha);
         }
     }
+
+    private static Color Seen(Color c, float alpha) => new(c.r, c.g, c.b, alpha);
 
     // `down`: how far down the screen, in dp
     private static Color At(float down)
@@ -94,9 +100,11 @@ internal static class Theme
     {
         read = Platform.Theme;
         rainbow = Platform.Rainbow;
+        neon = Platform.Neon;
         Color[] picked = (read ?? "").Replace("grad:", "").Split(',').Select(s => ReadHex(s, out _, out Color c) ? Lift(c) : (Color?)null).Where(c => c.HasValue).Select(c => c.Value).ToArray();
-        colors = picked.Length > 0 ? picked : new[] { Normal };
+        colors = picked.Length > 0 ? picked : new[] { neon ? Purple : Normal };
         DarkKnobs = !rainbow && colors.Average(Light) > 0.72f;
+        DarkText = rainbow || colors.Average(Light) > 0.45f;
     }
 
     internal static float Light(Color c) => 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b;

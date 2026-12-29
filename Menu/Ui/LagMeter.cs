@@ -127,7 +127,7 @@ internal sealed class LagMeter
         double frame = 1000.0 / fps, ours = Parts.Sum(PerFrame);
         bool slow = fps < limit * 0.9f;
 
-        if (!slow && possible > limit + 5f) lines.Add($"Among Us only allows {limit:0} FPS by itself. Turn on Unlock FPS in Settings > Menu to get up to {possible:0}.");
+        if (!slow && possible > limit + 5f) lines.Add($"Among Us only allows {limit:0} FPS by itself. Turn on Unlock FPS in Settings > Config to get up to {possible:0}.");
         else if (!slow) lines.Add($"The game runs as fast as it's allowed to ({limit:0} FPS).");
         else if (!measuring) lines.Add("The game is slower than it could be. Turn on Find Lag to see why.");
 
@@ -135,7 +135,7 @@ internal sealed class LagMeter
         {
             var heavy = Parts.Where(p => p.CanTurnOff && PerFrame(p) >= Math.Max(1.0, frame * 0.06)).OrderByDescending(PerFrame).Take(3).ToList();
             foreach (Part part in heavy) lines.Add($"{part.Name} takes {PerFrame(part):0.0} ms of every {frame:0} ms. Turn it off for more FPS.");
-            if (slow && ours < frame * 0.3) lines.Add("Most of it is Among Us itself. Try a lower Resolution in Settings > Menu.");
+            if (slow && ours < frame * 0.3) lines.Add("Most of it is Among Us itself. Try a lower Resolution in Settings > Config.");
             else if (slow && heavy.Count == 0) lines.Add($"Hydralum takes {ours:0.0} ms of every {frame:0} ms, spread over many small things.");
         }
 

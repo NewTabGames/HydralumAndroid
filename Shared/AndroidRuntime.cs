@@ -108,6 +108,9 @@ internal static class AndroidPatching
         // with no class header); Il2CppInterop's trampoline then crashes the game inside
         // il2cpp_object_get_class. Seen on MuMu (ARM translator) 2026-12-10, ~8 s after the main menu.
         ["MalumMenu.EOSManager_IsAllowedOnline"] = "crashes the game on Android (bad `this` reaching the hook)",
+        // The same: neither function uses its `this`, so the Android game doesn't pass one.
+        ["MalumMenu.LogicRoleSelectionNormal_AssignRolesFromList_RoleAssign"] = "plain crewmates got no role and the round stayed black (Malum/RolePicks.cs does its work)",
+        ["HydraMenu.modules.EventCoordinator+ZiplineUsed"] = "junk can reach the hook (Hydra/Ziplines.cs does its work)",
     };
 
     // Prefix on PatchClassProcessor.Patch: skips blocked patch classes from any Hydralum plugin.
@@ -291,6 +294,9 @@ internal static class AndroidShared
 
     // The combined touch menu is showing its Chat page (Hydra's copy only), so new messages don't need a pop-up.
     internal static bool ChatPageOpen;
+
+    // A message of the touch menu is where the Ping / FPS line goes (Malum's copy only), so that line waits: it would be on top.
+    internal static bool MessageOnPing;
 
     internal static ConcurrentQueue<string> Toasts
     {

@@ -15,6 +15,7 @@ using MalumRoot = MalumMenu.MalumMenu;
 using Fps = MalumMenu.FpsUnlocker;
 using Presets = HydraMenu.ui.sections.ThemesSection;
 using ThemeStore = HydraMenu.CustomThemeStore;
+using BlankName = HydraMenu.InvisibleName;
 using UnityEngine;
 
 namespace HydralumMobile;
@@ -51,6 +52,7 @@ internal static class SettingsPages
         ("Normal Menu", MenuType.Normal, "Everything, in categories and tabs."),
         ("Pill Menu", MenuType.Pill, "Search bar only. You can drag it anywhere."),
         ("Side Tabs", MenuType.SideTabs, "Only the tabs. The Hydralum button opens and closes them."),
+        ("Neon Menu", MenuType.Neon, "A window with tabs along the top. Drag its title to move it."),
         ("PC Version", MenuType.Pc, "The real Malum and Hydra menus. Their Menu Type button brings you back here."),
     };
 
@@ -237,7 +239,7 @@ internal static class SettingsPages
         {
             if (int.TryParse(fps, out int limit)) { SetFps(Mathf.Max(1, limit)); fps = ""; }
             else Say("Type a number first.");
-        }).Also("No limit", () => { SetFps(int.MaxValue); Cheats.unlockFps = true; });
+        }).Also("No limit", () => { SetFps(int.MaxValue); Cheats.unlockFps = true; }).From("number", s => fps = s);
 
         p.Heading("Files");
         p.Action("All Files", "Open", () => System.Diagnostics.Process.Start("explorer.exe", BepInEx.Paths.ConfigPath), "Every config, log and list, to read or edit.");
@@ -248,13 +250,13 @@ internal static class SettingsPages
     private static readonly Page ResolutionPage = new("Resolution", p =>
     {
         if (ScreenTools.Trying)
-            p.Action("Keep this resolution?", "Keep", () => { ScreenTools.Keep(); Say("Kept."); }).LiveLabel = () => $"Keep this resolution? Goes back in {ScreenTools.SecondsLeft}.";
+            p.Action("Keep this resolution?", "Keep", () => { ScreenTools.Keep(); Say("Kept."); }).LiveLabel = () => ScreenTools.CountsDown ? $"Keep this resolution? Goes back in {ScreenTools.SecondsLeft}." : "Keep this resolution? Goes back when you close the game.";
         foreach (int percent in ScreenTools.Percents.Prepend(ScreenTools.Normal))
         {
             if (!ScreenTools.Possible(percent)) continue;
             Vector2 size = ScreenTools.Size(percent);
             string note = percent == ScreenTools.Normal ? "What the game uses by itself" : percent == 100 ? "Your whole screen" : null;
-            p.Check(ScreenTools.Name(percent), () => ScreenTools.Now == percent, _ => ScreenTools.Try(percent), $"{size.x:0} x {size.y:0}{(note == null ? "" : $". {note}.")}");
+            p.Check(ScreenTools.Name(percent), () => ScreenTools.Now == percent, _ => ScreenTools.Try(percent, hold: !MenuPlugin.Window.Showing(ResolutionPage)), $"{size.x:0} x {size.y:0}{(note == null ? "" : $". {note}.")}");
         }
         p.Info("More pixels than Normal is sharper, but more work for the phone. Fewer is blurrier, but smoother.");
     }, () => $"{ScreenTools.Trying} {ScreenTools.FullHeight} {ScreenTools.Size(ScreenTools.Normal)}");
@@ -310,7 +312,7 @@ internal static class SettingsPages
                 .Also("Copy", () => { Lobbies.CopyCode(it); Say("Copied."); });
         }
         if (entries.Count > lobbiesShown) p.Action($"{entries.Count - lobbiesShown} older", "Show more", () => lobbiesShown += Batch);
-    }, () => $"{Lobbies.Entries.Count} {(Lobbies.Entries.Count > 0 ? Lobbies.Entries[0].WhenTicks : 0)} {Lobbies.CurrentGameId} {lobbiesShown}");
+    }, () => $"{Lobbies.Entries.Count} {(Lobbies.Entries.Count > 0 ? Lobbies.Entries[0].WhenTicks : 0)} {Lobbies.CurrentGameId} {lobbiesShown}") { Passing = true };
 
     private static readonly Page PlayerLogPage = new("Player Log", p =>
     {
@@ -328,7 +330,7 @@ internal static class SettingsPages
             p.Action(PlayerTools.Plain(it.Name), "Copy", () => Copy(Players.BuildInfo(it)), note);
         }
         if (entries.Count > playersShown) p.Action($"{entries.Count - playersShown} more", "Show more", () => playersShown += Batch);
-    }, () => $"{Players.Entries.Count} {Players.Entries.Count(Players.InLobby)} {playersShown}");
+    }, () => $"{Players.Entries.Count} {Players.Entries.Count(Players.InLobby)} {playersShown}") { Passing = true };
 
     private static void Logging(PageBuilder p)
     {
@@ -360,7 +362,8 @@ internal static class SettingsPages
     private static bool IsOn(string theme) => !LookTools.Rainbow && string.Equals(LookTools.Theme, theme, StringComparison.OrdinalIgnoreCase);
 
     // The first preset is the normal look.
-    private static string ThemeName(string name, string hex) => hex.Length == 0 ? "Normal (green)" : name;
+    private static string NormalColor => Platform.Neon ? "purple" : "green";
+    private static string ThemeName(string name, string hex) => hex.Length == 0 ? $"Normal ({NormalColor})" : name;
 
     private static readonly Page SolidPage = new("Solid Theme", p =>
     {
@@ -400,7 +403,7 @@ internal static class SettingsPages
 
     private static void Themes(PageBuilder p)
     {
-        p.Info("Changes the green parts of this menu.");
+        p.Info($"Changes the {NormalColor} parts of this menu.");
         p.Switch("Rainbow (RGB) Mode", () => LookTools.Rainbow, v => LookTools.Rainbow = v);
 
         p.Heading("Pick a color");
@@ -411,7 +414,7 @@ internal static class SettingsPages
         {
             if (LookTools.ReadHex(themeHex, out string hex, out _)) { LookTools.Apply(hex); Say("Applied."); }
             else Say(string.IsNullOrWhiteSpace(themeHex) ? "Type a color in Custom Color first." : "That's not a valid hex color.");
-        });
+        }).From("hex color", s => themeHex = s);
         p.Link("Custom Gradient", CustomGradientPage, null, "2 to 10 colors.");
 
         p.Heading("Saved themes");
@@ -475,35 +478,28 @@ internal static class SettingsPages
 
     // ---- Info -----------------------------------------------------------------------------------
 
-    private const string BlankOne = "\u00AD", BlankTwo = "\u2060";
 
-    // The name the game has saved for you, the same one that is in player.amogus
-    private static string SavedName => AmongUs.Data.DataManager.Player.Customization.Name ?? "";
-    private static bool IsBlank(string name) => name == BlankOne || name == BlankTwo;
-
-    private static void SetSavedName(string name)
+    // Hydra's and Malum's Info tabs have the same buttons, so your old name is kept where they look for it. This menu
+    // used to keep it in its own settings.
+    private static void MoveOldName()
     {
-        string before = SavedName;
-        if (IsBlank(name) && before.Length > 0 && !IsBlank(before)) Platform.NameBefore = before;
-        AmongUs.Data.DataManager.Player.Customization.Name = name;
-        AmongUs.Data.DataManager.Player.Save();
-        if (SavedName != name) { Say("The game didn't accept that name."); return; }
-        Say((IsBlank(name) ? "Your name is now invisible." : "Your name is " + name + " again.") + " It shows from the next lobby you join.");
-    }
-
-    private static void NormalName()
-    {
-        if (!IsBlank(SavedName)) { Say("Your name isn't invisible."); return; }
-        if (Platform.NameBefore.Length == 0) { Say("Your old name wasn't saved. Change your name in the game's account menu."); return; }
-        SetSavedName(Platform.NameBefore);
+        if (Platform.NameBefore.Length == 0) return;
+        string file = System.IO.Path.Combine(HydraMenu.ConfigFolders.Hydralum, "NameBefore.txt");
+        if (!System.IO.File.Exists(file))
+        {
+            System.IO.Directory.CreateDirectory(HydraMenu.ConfigFolders.Hydralum);
+            System.IO.File.WriteAllText(file, Platform.NameBefore);
+        }
+        Platform.NameBefore = "";
     }
 
     private static readonly Page BlankNamePage = new("Invisible Name", p =>
     {
+        MoveOldName();
         p.Info("Gives you a blank name, starting with the next lobby you join. It stays until you change it back.");
-        p.Option("Invisible name 1", () => SavedName == BlankOne, () => SetSavedName(BlankOne));
-        p.Option("Invisible name 2", () => SavedName == BlankTwo, () => SetSavedName(BlankTwo));
-        p.Action("Normal name", "Put back", NormalName);
+        p.Option("Invisible name 1", () => BlankName.Saved == BlankName.One, () => Say(BlankName.Use(BlankName.One)));
+        p.Option("Invisible name 2", () => BlankName.Saved == BlankName.Two, () => Say(BlankName.Use(BlankName.Two)));
+        p.Action("Normal name", "Put back", () => Say(BlankName.PutBack()));
     });
 
     private static void Credit(PageBuilder p, string name, string by, string github, string discord)

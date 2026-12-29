@@ -46,6 +46,7 @@ internal static class SelfPages
         p.Switch("Rejoin After Game End", () => Mods.autoRejoinGame.Enabled, v => Mods.autoRejoinGame.Enabled = v);
         p.Switch("Update Stats in Freeplay", () => Mods.updateStatsFreeplay.Enabled, v => Mods.updateStatsFreeplay.Enabled = v);
         p.Action("Murder Myself", "Murder", SelfTab.MurderMyself, "Requires Impostor.");
+        p.Action("Leave Game", "Leave", PlayerTools.Leave).Sure();
     }
 
     // ---- Movement --------------------------------------------------------------------------------------------
@@ -60,7 +61,7 @@ internal static class SelfPages
                 () => ghost ? Physics.GhostSpeed : Physics.Speed,
                 v => { if (ghost) Physics.GhostSpeed = v; else Physics.Speed = v; Malum.SnapSpeedToDefault(0.05f, ghost); },
                 0f, 20f, 0.1f,
-                v => Malum.IsSpeedDefault(ghost) ? $"{v:F1} (default)" : $"{v:F1}");
+                v => Malum.IsSpeedDefault(ghost) ? $"{v:F1} (default)" : $"{v:F1}").Id = "Speed";
             p.Action("Default Speed", "Reset", () =>
             {
                 if (ghost) Physics.GhostSpeed = Malum.DefaultGhostSpeed; else Physics.Speed = Malum.DefaultSpeed;
@@ -349,12 +350,51 @@ internal static class SelfPages
 
     // ---- Account ---------------------------------------------------------------------------------------------
 
+    private const int FriendCodeMax = 32, FriendCodeAccepted = 10;
+
+    private static readonly Page CodeColorPage = new("Friend code color", p =>
+    {
+        foreach (var (name, hex) in SelfTab.FriendCodeColors)
+            p.Option(name, () => HasCodeColor(hex), () => SelfTab.SetFriendCodeColor(hex));
+    });
+
+    private static readonly Page CodeNumbersPage = new("Friend code numbers", p =>
+    {
+        foreach (var (name, tag) in SelfTab.FriendCodeEndings)
+            p.Option(name, () => HasCodeEnding(tag), () => SelfTab.SetFriendCodeEnding(tag));
+    });
+
+    private static string Code => Cheats.customFriendCode ?? "";
+    private static bool HasCodeColor(string hex) => hex == null ? !Code.StartsWith("<#") : Code.StartsWith($"<#{hex}>", StringComparison.OrdinalIgnoreCase);
+    private static bool HasCodeEnding(string tag) => tag == null
+        ? !SelfTab.FriendCodeEndings.Any(e => e.tag != null && Code.EndsWith(e.tag, StringComparison.OrdinalIgnoreCase))
+        : Code.EndsWith(tag, StringComparison.OrdinalIgnoreCase);
+
     private static readonly List<BlockedBy.Entry> blocked = new();
 
-    private static string AccountState() => $"{BlockedBy.Get(blocked)} {blocked.Count}";
+    private static string AccountState() => $"{BlockedBy.Get(blocked)} {blocked.Count} {Code.Length > FriendCodeAccepted}";
 
     private static void Account(PageBuilder p)
     {
+        p.Action("Unlock All Achievements", "Unlock", () =>
+        {
+            global::MalumMenu.AchievementUnlocker.UnlockAll();
+            MenuPlugin.Window.Say("Sent for your Among Us account. Google Play doesn't accept them from Hydralum.");
+        });
+
+        p.Heading("Custom friend code");
+        p.Switch("Use Custom Friend Code", () => Cheats.useCustomFriendCode, v => Cheats.useCustomFriendCode = v, "New accounts only.");
+        p.Text("Friend Code", () => Code, s => Cheats.customFriendCode = s, FriendCodeMax);
+        p.Link("Color", CodeColorPage, () => SelfTab.FriendCodeColors.FirstOrDefault(c => HasCodeColor(c.hex)).name ?? "Custom");
+        p.Link("Numbers", CodeNumbersPage, () => SelfTab.FriendCodeEndings.FirstOrDefault(e => HasCodeEnding(e.tag)).name ?? "Show");
+        // The game shows friend codes with the same text system this menu uses, so this is the real thing.
+        Row preview = p.Info("-");
+        preview.Rich = true;
+        preview.GetText = () => Code.Length == 0 ? "In game: -" : $"In game: {Code.ToLowerInvariant()}#1234";
+        p.Info("").GetText = () => Code.Length > FriendCodeAccepted
+            ? $"{Code.Length} of {FriendCodeAccepted} characters. That's too long, the server will reject it."
+            : $"{Code.Length} of {FriendCodeAccepted} characters. Colors and tags count too.";
+
         p.Heading("Who blocked you");
         BlockedBy.State state = BlockedBy.Get(blocked);
         if (state == BlockedBy.State.Unavailable) p.Info("Your account can't use the friends list.");

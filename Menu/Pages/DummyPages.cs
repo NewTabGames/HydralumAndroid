@@ -18,7 +18,7 @@ internal static class DummyPages
     };
 
     internal static Category Make() => new("Dummies",
-        new Page("Spawn", Spawn, () => $"{DummyTools.Count} {DummySpawner.spawnMix} {DummyTools.SourceName()}"),
+        new Page("Spawn", Spawn, () => $"{DummyTools.Count} {DummySpawner.spawnMix} {DummyTools.SourceName()} {DummyTools.RandomLooks}"),
         new Page("Movement", Movement, MovementState),
         new Page("Actions", Actions, () => $"{DummyActions.all} {DummyTools.Count} {PlayerTools.State()}"));
 
@@ -44,9 +44,11 @@ internal static class DummyPages
         p.Info("").GetText = () => $"Dummies: {DummyTools.Count}{(DummyTools.Spawning ? "  (working...)" : "")}";
         p.Link("Copy of", SourcePage, DummyTools.SourceName);
         p.Text("Amount", () => amount, s => amount = s, 4).Typing = Typing.Digits;
-        p.Action("Spawn Dummy", "Spawn", () => DummyTools.Spawn(int.TryParse(amount, out int n) ? n : 1));
+        p.Action("Spawn Dummy", "Spawn", () => DummyTools.Spawn(int.TryParse(amount, out int n) ? n : 1)).From("amount", s => amount = s);
         p.Action("Despawn All", "Despawn", DummyTools.DespawnAll);
         p.Switch("Discreet Spawning", () => DummyTools.Discreet, v => DummyTools.Discreet = v, "Spawns them off the map until you move them.");
+        p.Switch("Random Looks", () => DummyTools.RandomLooks, v => DummyTools.RandomLooks = v, "Copies of you, each with its own color and clothes.");
+        if (DummyTools.RandomLooks) p.Slider("Wait Per Dummy", () => DummyOutfits.wearTime * 1000f, v => DummyOutfits.wearTime = Mathf.Round(v) / 1000f, 0f, 250f, 5f, v => $"{v:F0} ms", "Too low and some look the same to phone players.");
         p.Info("Over ~40 dummies they move slower and may shake on your screen, but move smoothly for everyone else.");
     }
 

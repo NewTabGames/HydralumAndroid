@@ -153,6 +153,29 @@ internal static class Fonts
         return null;
     }
 
+    // The game writes its chat in another font than its round buttons, so the chosen one is made again as big as that one.
+    private static TMP_FontAsset onChat;
+    private static string onChatName;
+
+    internal static TMP_FontAsset ForChat(TMP_FontAsset its)
+    {
+        string font = Platform.ButtonFont;
+        if (font.Length == 0 || its == null) return null;
+        if (font == onChatName) return onChat;      // null when it didn't work
+        onChatName = font;
+        onChat = null;
+        try
+        {
+            string file = FileOf(font);
+            if (game != null) Platform.ReadyForFonts(game);
+            Platform.ButtonFontTrying = true;       // as in Load
+            try { onChat = FontLoader.Load(file, its, 16, 3f); }
+            finally { Platform.ButtonFontTrying = false; }
+        }
+        catch (Exception ex) { Platform.LogError($"Button font {font} in the chat: {ex}"); }
+        return onChat;
+    }
+
     // Unity only reads fonts from a file
     private static string OurFile(string font)
     {
@@ -170,6 +193,7 @@ internal static class Fonts
         if (Platform.FontName == font) Platform.FontName = "";
         if (Platform.ButtonFont == font) Platform.ButtonFont = "";
         if (onButtonsName == font) onButtonsName = null;
+        if (onChatName == font) onChatName = null;
         loaded.Remove(font);
         try { File.Delete(Path.Combine(Folder, font)); }
         catch (Exception ex) { Platform.LogError($"Deleting {font}: {ex.Message}"); }

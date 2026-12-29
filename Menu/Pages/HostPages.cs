@@ -67,6 +67,7 @@ internal static class HostPages
         p.Switch("Disable Vent Clean", () => Mods.disableVentClean.Enabled, v => Mods.disableVentClean.Enabled = v);
         p.Switch("Kick Low Levels", () => Mods.blockLowLevels.Enabled, v => Mods.blockLowLevels.Enabled = v);
         p.Slider("Minimum Level", () => Mods.blockLowLevels.MinLevel, v => Mods.blockLowLevels.MinLevel = (uint)v, 0f, 100f, 1f, v => $"{v:F0}");
+        p.Slider("Start Kicking After", () => Mods.blockLowLevels.AfterPlayers, v => Mods.blockLowLevels.AfterPlayers = (uint)v, 0f, 14f, 1f, v => v == 1f ? "1 player" : $"{v:F0} players");
 
         p.HostOnly = false;
         p.Heading("Works without host");
@@ -88,8 +89,8 @@ internal static class HostPages
     {
         p.HostPage();
         p.Link("Map", MapPage, () => HostTools.Maps()[map]);
-        p.Action("Spawn Map", "Spawn", () => HostTools.SpawnMap(map));
-        p.Action("Spawn Map x100", "Spawn", () => HostTools.SpawnMapMany(map));
+        p.Action("Spawn Map", "Spawn", () => HostTools.SpawnMap(map)).From("map", MapPage);
+        p.Action("Spawn Map x100", "Spawn", () => HostTools.SpawnMapMany(map)).From("map", MapPage);
         p.Action("Despawn Map", "Despawn", HostTools.DespawnMap);
         p.Action("Clear All Spawned", "Clear", HostTools.ClearSpawned);
 
@@ -165,7 +166,7 @@ internal static class HostPages
         if (Cheats.customO2Code)
         {
             p.Text("Code", () => o2, s => o2 = s, 5).Typing = Typing.Digits;
-            p.Action("Set Code", "Set", () => { if (int.TryParse(o2, out int c)) Cheats.o2Code = Mathf.Clamp(c, 0, 99999); });
+            p.Action("Set Code", "Set", () => { if (int.TryParse(o2, out int c)) Cheats.o2Code = Mathf.Clamp(c, 0, 99999); }).From("number", s => o2 = s);
             p.Info("").GetText = () => $"Current: {Cheats.o2Code:D5}";
         }
     }
@@ -258,7 +259,7 @@ internal static class HostPages
     {
         p.HostPage();
         p.Link("Color", ColorPage, () => PlayerTools.Colors().FirstOrDefault(c => c.id == color).name);
-        p.Action("Change Everyone's Color", "Set", () => HostTools.ChangeAllColors(color));
+        p.Action("Change Everyone's Color", "Set", () => HostTools.ChangeAllColors(color)).From("color", ColorPage);
         p.Switch("Schizo Colors", () => R.schizoColors.Enabled, v => R.schizoColors.Enabled = v, "Everyone sees different colors.");
         p.Switch("Disco Party", () => R.discoHost.targets.Count > 0, v =>
         {
@@ -295,6 +296,21 @@ internal static class HostPages
         });
         rolePages[id] = page;
         return page;
+    }
+
+    // What these tabs do to one player, for chat commands (no player: only to list them).
+    internal static void ForPlayer(PageBuilder p, PlayerControl it)
+    {
+        p.Heading("Other tabs");
+        p.Action("Protect", "Protect", () => HostTools.Protect(new List<PlayerControl> { it })).Host();
+        p.Link("Role Next Round", it == null ? new Page("Role", pb => pb.Option("Random", () => false, () => { })) : RolePageFor(it)).Host();
+        p.Switch("Flagged", () => HydraMenu.anticheat.Blacklist.IsBlacklisted(it), v =>
+        {
+            if (!v) HydraMenu.anticheat.Blacklist.RemovePlayer(it);
+            else if (HydraMenu.anticheat.Whitelist.IsWhitelisted(it)) MenuPlugin.Window.Say("Can't flag: they're whitelisted.");
+            else if (!HydraMenu.anticheat.Blacklist.AddManual(it)) MenuPlugin.Window.Say("Can't flag: no PUID or friend code.");
+        });
+        p.Switch("Whitelisted", () => HydraMenu.anticheat.Whitelist.IsWhitelisted(it), v => SafetyPages.SetWhitelisted(it, v));
     }
 
     // Cycle the H&S pick to the wanted value (no direct setter is exposed).

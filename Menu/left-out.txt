@@ -1,7 +1,6 @@
 # Hydra/Malum settings that are not meant to get a row in the touch menu, so the build doesn't list them as missing.
 # Name as printed in menu-missing.txt, then a tab, then why.
-Malum  showCustomFriendCodeFeatures	only hid the friend code rows
-Malum  customFriendCode	new accounts only, which signing in through Hydralum never makes
+Malum  showCustomFriendCodeFeatures	only hid the friend code rows on PC
 Malum  radarLocked	a button on the radar itself
 Malum  radarX	where the radar sits; drag it
 Malum  radarY	where the radar sits; drag it
@@ -21,3 +20,4 @@ Malum  showTasksMenu	its window belonged to the old menu; Self > Tasks
 Malum  showHostSettings	its window belonged to the old menu; Host > Lobby Settings
 Malum  showWindowScales	sizes of those old windows
 Malum  streamerMode	Windows only: it hides the menus with a Windows overlay
+Malum  showGameButtons	its window belonged to the old menu; Visuals > Screen > Game Button Text

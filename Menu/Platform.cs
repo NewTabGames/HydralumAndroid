@@ -17,6 +17,7 @@ internal enum MenuType
 {
     Normal, Pill, SideTabs,
     Pc = 3,                 // not drawn here: Hydra's and Malum's own windows, see OldMenus
+    Neon = 4,
     PillTabs = SideTabs,     // its first name, still in some settings files
 }
 
@@ -24,11 +25,16 @@ internal static class Platform
 {
     internal static ManualLogSource Log;
 
-    private static ConfigEntry<float> size, textSize, floatX, floatY, pillX, pillY, stripX, stripY;
+    private static ConfigEntry<float> size, textSize, floatX, floatY, pillX, pillY, stripX, stripY, neonX, neonY;
     private static ConfigEntry<string> theme;
     private static ConfigEntry<MenuType> menuType, touchType;
     private static ConfigEntry<string> fontName;
     private static ConfigEntry<bool> fontTrying;
+    private static ConfigEntry<string> commands;
+    private static ConfigEntry<bool> commandsOn, sendUnknown;
+    private static ConfigEntry<string> hudLayouts;
+    private static ConfigEntry<bool> hudOn, hudOnlyPlaying, hudHideText;
+    private static ConfigEntry<float> hudSize, hudOpacity;
     private static ConfigEntry<bool> rainbow, transparent, oldClear, rounded, oldPill, dtlsDone, offDone, autoLoadDone, findLag, highRefresh, turnedOnFps, otherSize;
     private static ConfigEntry<int> resolution, limitBefore, gameHeight;
     private static ConfigEntry<string> nameBefore, buttonFont;
@@ -48,13 +54,19 @@ internal static class Platform
     internal static bool ButtonFontTrying { get => buttonFontTrying.Value; set => buttonFontTrying.Value = value; }
 
     private static ConfigFile file;
-    internal static void ReadAgain() { file.Reload(); AnyButtonText = HasButtonText(); }
+    internal static void ReadAgain()
+    {
+        file.Reload();
+        AnyButtonText = HasButtonText();
+        HydralumMobile.Commands.ReadAgain();
+        Hud.ReadAgain();
+    }
 
     internal static void Bind(ConfigFile config)
     {
         file = config;
         nameBefore = config.Bind("Name", "Before", "", "Your name from before Invisible Name was used");
-        buttonTexts = GameButtons.All.Select(b => config.Bind("Game", b.Name.Replace(" ", "") + "ButtonText", "", $"Your own word where a button of the game says {b.Name}, or empty for the game's")).ToArray();
+        buttonTexts = GameButtons.All.Select((b, i) => config.Bind("Game", GameButtons.Key(i) + "ButtonText", "", $"Your own word where a button of the game says {b.Name}, or empty for the game's")).ToArray();
         AnyButtonText = HasButtonText();
         buttonFont = config.Bind("Game", "ButtonFont", "", "The font on the game's buttons, named like the menu's (see Font), or empty for the game's own");
         buttonFontTrying = config.Bind("Game", "ButtonFontTrying", false, "On while that font is loaded, so one that stops the game isn't tried again (filled in by the menu)");
@@ -68,6 +80,15 @@ internal static class Platform
         highRefresh = config.Bind("Screen", "HighRefreshRate", false, "Asks the phone for its fastest screen mode");
         turnedOnFps = config.Bind("Screen", "TurnedOnUnlockFps", false, "High Refresh Rate turned on Unlock FPS, so it turns it off again");
         limitBefore = config.Bind("Screen", "FpsLimitBefore", 0, "The FPS limit from before High Refresh Rate raised it (0 = it didn't)");
+        commandsOn = config.Bind("Commands", "On", true, "Messages that start with / run your commands and aren't sent");
+        sendUnknown = config.Bind("Commands", "SendUnknown", false, "Messages that start with / and aren't one of your commands are sent like any other");
+        commands = config.Bind("Commands", "List", HydralumMobile.Commands.ReadyMade, "Your commands: name=what to type after it=where the option is in the menu, with \\n between them");
+        hudOn = config.Bind("Hud", "On", true, "Shows your HUD buttons");
+        hudLayouts = config.Bind("Hud", "Layouts", "", "Your HUD buttons, in layouts (filled in by the menu)");
+        hudSize = config.Bind("Hud", "Size", 1f, new ConfigDescription("How big all HUD buttons are", new AcceptableValueRange<float>(0.6f, 2f)));
+        hudOpacity = config.Bind("Hud", "Opacity", 0.75f, new ConfigDescription("How solid they are (1 = nothing shows through)", new AcceptableValueRange<float>(0.2f, 1f)));
+        hudOnlyPlaying = config.Bind("Hud", "OnlyInLobbiesAndGames", true, "Not in the main menu");
+        hudHideText = config.Bind("Hud", "HideInMeetingsAndChat", true, "Not over a meeting or the chat");
         theme = config.Bind("Menu", "Theme", NoTheme, "This menu's color: #RRGGBB, grad:#RRGGBB,#RRGGBB or empty for green");
         rainbow = config.Bind("Menu", "Rainbow", false, "This menu's color goes through the rainbow");
         menuType = config.Bind("Menu", "Type", MenuType.SideTabs, "Which menu opens");
@@ -85,6 +106,8 @@ internal static class Platform
         pillY = config.Bind("Menu", "PillY", 1f, "Where the Pill Menu sits (0 = bottom, 1 = top)");
         stripX = config.Bind("Menu", "TabsX", 1f, "Where Side Tabs sits (0 = left, 1 = right)");
         stripY = config.Bind("Menu", "TabsY", 0.5f, "Where Side Tabs sits (0 = bottom, 1 = top)");
+        neonX = config.Bind("Menu", "NeonX", 0.7f, "Where the Neon Menu sits (0 = left, 1 = right)");
+        neonY = config.Bind("Menu", "NeonY", 0.5f, "Where the Neon Menu sits (0 = bottom, 1 = top)");
         floatX = config.Bind("Menu", "ButtonX", 0.02f, "Where the floating button sits (0 = left, 1 = right)");
         floatY = config.Bind("Menu", "ButtonY", 0.72f, "Where the floating button sits (0 = bottom, 1 = top)");
     }
@@ -96,6 +119,20 @@ internal static class Platform
     internal static int Resolution { get => resolution.Value; set => resolution.Value = value; }
     internal static int GameHeight { get => gameHeight.Value; set { if (gameHeight.Value != value) gameHeight.Value = value; } }
     internal static bool OtherSize { get => otherSize.Value; set { if (otherSize.Value != value) otherSize.Value = value; } }
+    internal static bool CommandsOn { get => commandsOn.Value; set => commandsOn.Value = value; }
+    internal static bool SendUnknown { get => sendUnknown.Value; set => sendUnknown.Value = value; }
+    internal static string Commands { get => commands.Value; set => commands.Value = value; }
+
+    internal static bool HudOn { get => hudOn.Value; set => hudOn.Value = value; }
+    internal static string HudLayouts { get => hudLayouts.Value; set => hudLayouts.Value = value; }
+    internal static float HudSize { get => hudSize.Value; set => hudSize.Value = value; }
+    internal static float HudOpacity { get => hudOpacity.Value; set => hudOpacity.Value = value; }
+    internal static bool HudOnlyPlaying { get => hudOnlyPlaying.Value; set => hudOnlyPlaying.Value = value; }
+    internal static bool HudHideText { get => hudHideText.Value; set => hudHideText.Value = value; }
+
+    // A message while the menu is closed. Drawn by Hydra, so Streamer Mode hides it like the rest.
+    internal static void Notify(string message) => global::HydraMenu.Hydra.notifications.Send("Hydralum", message, 4);
+
     internal static bool HighRefresh { get => highRefresh.Value; set => highRefresh.Value = value; }
     internal static bool TurnedOnFps { get => turnedOnFps.Value; set => turnedOnFps.Value = value; }
     internal static int LimitBefore { get => limitBefore.Value; set => limitBefore.Value = value; }
@@ -133,6 +170,7 @@ internal static class Platform
     internal static bool Pc => Type == MenuType.Pc;
     internal static bool Pill => Type == MenuType.Pill;
     internal static bool SideTabs => Type == MenuType.SideTabs;
+    internal static bool Neon => Type == MenuType.Neon;
     internal static bool Transparent { get => transparent.Value; set => transparent.Value = value; }
     internal static bool Rounded { get => rounded.Value; set => rounded.Value = value; }
     internal static bool OffDone { get => offDone.Value; set => offDone.Value = value; }
@@ -150,6 +188,12 @@ internal static class Platform
     {
         get => new Vector2(Mathf.Clamp01(stripX.Value), Mathf.Clamp01(stripY.Value));
         set { stripX.Value = value.x; stripY.Value = value.y; }
+    }
+
+    internal static Vector2 NeonPlace
+    {
+        get => new Vector2(Mathf.Clamp01(neonX.Value), Mathf.Clamp01(neonY.Value));
+        set { neonX.Value = value.x; neonY.Value = value.y; }
     }
 
     internal static Vector2 PillPlace

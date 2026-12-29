@@ -38,6 +38,7 @@ public class FilesDialogTest {
         put("config/Hydra/last_config.txt", "default");
         put("config/Hydra/Shapes/heart.json", "// a heart\n{ \"rows\": [ \"X X\", \" X \", ] }");
         put("config/Hydra/Blacklist/blacklist.json", "[]");
+        put("config/Hydra/Blacklist/whitelist.json", "[]");
         put("config/Hydra/AntiBot/recorded.json", "[]");
         put("config/Malum/Profiles/Default.txt", "\uFEFFnoClip = True\r\nspeed = 2\r\n");
         put("config/Malum/TextLogs/chat-1.txt", "Red: hi\n");
@@ -115,7 +116,7 @@ public class FilesDialogTest {
         shot("f1-shapes");
         tap("Outfits"); has("Nothing here yet."); not("heart");
         tap("Configs"); has("default"); not("last_config");
-        tap("Blacklist"); has("Blacklist", "Recorded players");
+        tap("Blacklist"); has("Blacklist", "Whitelist", "Recorded players");
         tap("Settings"); has("Malum");
         for (MenuFiles.Group group : MenuFiles.groups()) { tap(group.label); not("HydralumChat", ".token", "very-secret"); }
         screen.onBackPressed();
