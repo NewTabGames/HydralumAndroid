@@ -42,6 +42,7 @@ import dev.allofus.fusioncore.hooks.ActivityManagerHooks;
 import dev.allofus.fusioncore.hooks.NotificationManagerHooks;
 import dev.allofus.fusioncore.hooks.PackageManagerHooks;
 import dev.allofus.fusioncore.hooks.GameRuntime;
+import dev.allofus.fusioncore.tools.StartLog;
 import dev.allofus.fusioncore.tools.FusionConfig;
 import dev.allofus.fusioncore.tools.GlobalMetadata;
 import dev.allofus.fusioncore.tools.Il2CppApiMapper;
@@ -58,6 +59,7 @@ public class BootstrapActivity extends AppCompatActivity {
     public static final String EXTRA_TARGET_PACKAGE = "target_package";
     public static final String EXTRA_USE_ORIGINAL_LIBUNITY = "og_libunity";
     public static final String EXTRA_USE_IL2CPP2MONO = "use_il2cpp2mono";
+    public static final String EXTRA_QUICK = "quick";
     public static final String BACKUP_UNITY_VERSION = "2017.0.0";
     public static final String IL2CPP_API_MAP = "il2cpp-api.map";
 
@@ -161,9 +163,13 @@ public class BootstrapActivity extends AppCompatActivity {
             String arch = android.os.Build.SUPPORTED_ABIS.length > 0 ? android.os.Build.SUPPORTED_ABIS[0] : "";
             android.app.ActivityManager.MemoryInfo memory = new android.app.ActivityManager.MemoryInfo();
             ((android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(memory);
-            java.util.Map<String, String> settings = runtimeSettings(arch, memory.totalMem);
+            java.util.Map<String, String> settings = runtimeSettings(arch, memory.totalMem, getIntent().getBooleanExtra(EXTRA_QUICK, true));
             for (java.util.Map.Entry<String, String> one : settings.entrySet()) Os.setenv(one.getKey(), one.getValue(), true);
             Log.i(TAG, "Runtime settings (" + arch + "): " + settings);
+            long began = StartLog.begin(this, "Hydralum " + BuildConfig.VERSION_NAME + ", " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL + ", Android "
+                    + android.os.Build.VERSION.RELEASE + ", " + arch + ", " + (memory.availMem >> 20) + " of " + (memory.totalMem >> 20) + " MB memory free\n" + settings);
+            Os.setenv(StartLog.FILE_VARIABLE, StartLog.file(this).getPath(), true);
+            Os.setenv(StartLog.TIME_VARIABLE, String.valueOf(began), true);
 
             // Left behind by older versions, a few MB for every start
             File[] maps = tempDir.listFiles((dir, name) -> name.startsWith("perf-") && name.endsWith(".map"));
@@ -174,13 +180,15 @@ public class BootstrapActivity extends AppCompatActivity {
     }
 
     /** Hydralum: .NET's own settings, so the game stops less often. The sizes are hexadecimal bytes. */
-    static java.util.Map<String, String> runtimeSettings(String arch, long memory) {
+    static java.util.Map<String, String> runtimeSettings(String arch, long memory, boolean quick) {
         java.util.Map<String, String> settings = new java.util.TreeMap<>();
         // How much new memory is used before it's cleaned up. The game stands still while that happens, and .NET's own
         // choice on a phone is so small that it happens all the time.
         settings.put("DOTNET_GCgen0size", memory < (5L << 30) ? "1000000" : "2000000");
         // Compiles busy code twice instead of three times.
         settings.put("DOTNET_TieredPGO", "0");
+        // Uses the code that was compiled when the app was built (tools/precompile.ps1). Off: the phone compiles all of it.
+        settings.put("DOTNET_ReadyToRun", quick && !arch.startsWith("x86") ? "1" : "0");
         if (arch.startsWith("x86")) {
             // An emulator runs this through an ARM translator, where the cleanup thread can wait forever for the others.
             settings.put("DOTNET_gcConcurrent", "0");
@@ -282,6 +290,7 @@ public class BootstrapActivity extends AppCompatActivity {
         try {
             setPhaseStatus(getString(R.string.bootstrap_status_launching));
             initializeFusion(config);
+            StartLog.step("Checking the sign-in");
             dev.allofus.fusioncore.setup.MicroG.await(this, signIn);
             dev.allofus.fusioncore.setup.MicroG.keepSignedIn(this);
 
@@ -312,6 +321,7 @@ public class BootstrapActivity extends AppCompatActivity {
                             targetOrientation
                     );
 
+                    StartLog.step("Opening the game");
                     startActivity(intentWrapped);
                     finish();
                 } catch (Throwable t) {
@@ -330,6 +340,7 @@ public class BootstrapActivity extends AppCompatActivity {
     }
 
     private void setPhaseStatus(String status) {
+        StartLog.step(status);
         runOnMainThread(() -> {
             if (statusView != null) {
                 statusView.setText(status);
@@ -408,11 +419,7 @@ public class BootstrapActivity extends AppCompatActivity {
 
     private void failAndFinish(String message, Throwable error) {
         runOnMainThread(() -> {
-            if (error != null) {
-                Log.e(TAG, message, error);
-            } else {
-                Log.e(TAG, message);
-            }
+            StartLog.failed(message, error);
 
             if (statusView != null) {
                 statusView.setText(getString(R.string.bootstrap_status_error));
@@ -605,12 +612,12 @@ public class BootstrapActivity extends AppCompatActivity {
             long updated = getPackageManager().getPackageInfo(gameContext.getPackageName(), 0).lastUpdateTime;
             boolean placed = dev.allofus.fusioncore.setup.ReadyMade.place(bepInEx, files,
                     new File(gameContext.getApplicationInfo().nativeLibraryDir, "libil2cpp.so"), updated);
-            Log.i(TAG, "Ready-made files: " + (placed ? "in place" : "not used"));
+            StartLog.step("Ready-made files: " + (placed ? "in place" : "not used"));
             return placed;
         } catch (java.io.FileNotFoundException e) {
             Log.i(TAG, "This build has no ready-made files");
         } catch (Exception | LinkageError e) {
-            Log.e(TAG, "The ready-made files could not be used", e);
+            StartLog.failed("The ready-made files could not be used", e);
         }
         return false;
     }
@@ -667,7 +674,7 @@ public class BootstrapActivity extends AppCompatActivity {
         } else if (useOriginalLibUnity) {
             Log.i(TAG, "Skipping libunity download");
         } else {
-            Log.i(TAG, "Determined Unity version: " + version);
+            StartLog.step("Unity " + version);
 
             if (LibUnityDownloader.downloadAndCacheSafely(
                     codeCacheScoped,
@@ -692,9 +699,9 @@ public class BootstrapActivity extends AppCompatActivity {
                 Log.i(TAG, "Successfully downloaded libunity for version "
                         + version + " and ABI " + targetGameAbi);
             } else {
-                Log.e(TAG, "Failed to download libunity for version "
+                StartLog.failed("Failed to download libunity for version "
                         + version + " and ABI " + targetGameAbi
-                        + ", falling back to original.");
+                        + ", falling back to original.", null);
                 useOriginalLibUnity = true;
             }
         }

@@ -95,13 +95,35 @@ internal static class SessionLog
         framesNow = 0;
     }
 
+    // How the last few lobbies and matches ran, for the error report
+    private static readonly List<string> ran = new();
+    private static float pausedAt = -60f;
+
+    private static string HowItRan(string start)
+        => $"{start} {TimeSpan.FromSeconds(seconds):m\\:ss} with up to {most} players: {frames / seconds:0} FPS on average{(worst < float.MaxValue ? $", {worst:0} at worst" : "")} (limit {Lag.Limit:0}), "
+            + $"{stutters} stutters{(stutters > 0 ? $" up to {longest * 1000:0} ms" : "")}{(pings > 0 ? $", ping {pingSum / pings:0} ms, {worstPing} at worst" : "")}, {Memory()}\n"
+            + $"  Lag: {Lag.Verdict}\n  Most used per frame: {Lag.Uses}\n  Stutters by cause: {Lag.Causes}";
+
+    internal static string Lagged()
+        => string.Join("\n", ran.Append(seconds >= 1 ? HowItRan($"This {kind} so far:") : "").Where(r => r != ""));
+
+    // The game is often swiped away after this, and then nothing would be written about the match it was in.
+    internal static void Paused()
+    {
+        if (failed || seconds < 10 || Time.unscaledTime - pausedAt < 60f) return;
+        pausedAt = Time.unscaledTime;
+        try { Write(HowItRan($"The game went to the background. This {kind} so far:")); }
+        catch (Exception ex) { Platform.LogError($"The session log: {ex.Message}"); }
+    }
+
     private static void Finish()
     {
         if (seconds >= 10)
         {
-            Write($"That {kind} took {TimeSpan.FromSeconds(seconds):m\\:ss} with up to {most} players: {frames / seconds:0} FPS on average{(worst < float.MaxValue ? $", {worst:0} at worst" : "")} (limit {Lag.Limit:0}), "
-                + $"{stutters} stutters{(stutters > 0 ? $" up to {longest * 1000:0} ms" : "")}{(pings > 0 ? $", ping {pingSum / pings:0} ms, {worstPing} at worst" : "")}, {Memory()}\n"
-                + $"  Most used per frame: {Lag.Uses}\n  Stutters by cause: {Lag.Causes}");
+            string how = HowItRan($"That {kind} took");
+            Write(how);
+            if (ran.Count == 6) ran.RemoveAt(0);
+            ran.Add($"[{DateTime.Now:HH:mm:ss}] {how}");
         }
         Lag.Meter.Causes.Clear();
         seconds = pingSum = 0;
@@ -118,7 +140,7 @@ internal static class SessionLog
         if (slowSince < 0f) slowSince = Time.unscaledTime;
         if (Time.unscaledTime - slowSince < 10f || Time.unscaledTime < slowAgain) return;
         slowAgain = Time.unscaledTime + 120f;
-        Write($"Slow for 10 s: {lastRate} FPS (limit {Lag.Limit:0}) {Place}, menu {(MenuPlugin.Window.IsOpen ? "open" : "closed")}, {Memory()}. Most used per frame: {Lag.Uses}");
+        Write($"Slow for 10 s: {lastRate} FPS (limit {Lag.Limit:0}) {Place}, menu {(MenuPlugin.Window.IsOpen ? "open" : "closed")}, {Memory()}. {Lag.Verdict} Most used per frame: {Lag.Uses}");
     }
 
     // The game's own share, and what the phone has left. Android closes the game when that runs out.

@@ -102,6 +102,7 @@ internal static class VisualsPages
 
         p.Heading("Game");
         p.Link("Game Button Text", ButtonPages.Texts);
+        p.Link("Main Menu", MainMenuPages.Main);
         p.Switch("Skip Shhh Animation", () => Mods.skipShhhAnimation.Enabled, v => Mods.skipShhhAnimation.Enabled = v);
         p.Switch("Skip Seeker Animation", () => Mods.noSeekerAnimation.Enabled, v => Mods.noSeekerAnimation.Enabled = v);
         p.Switch("Accurate Disconnect Reasons", () => Mods.accurateDisconnectReason.Enabled, v => Mods.accurateDisconnectReason.Enabled = v, "Shows why someone really left.");

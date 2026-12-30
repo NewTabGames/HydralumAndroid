@@ -119,7 +119,7 @@ internal sealed class LagMeter
     // ---- in words --------------------------------------------------------------------------------------------
 
     // `possible`: how fast it could go with Unlock FPS, 0 when that's on already.
-    internal string Verdict(bool measuring, float limit, int ping, float time, float possible = 0)
+    internal string Verdict(float limit, int ping, float time, float possible = 0)
     {
         float fps = Fps;
         if (fps <= 0f) return "Nothing to go on yet.";
@@ -129,15 +129,11 @@ internal sealed class LagMeter
 
         if (!slow && possible > limit + 5f) lines.Add($"Among Us only allows {limit:0} FPS by itself. Turn on Unlock FPS in Settings > Config to get up to {possible:0}.");
         else if (!slow) lines.Add($"The game runs as fast as it's allowed to ({limit:0} FPS).");
-        else if (!measuring) lines.Add("The game is slower than it could be. Turn on Find Lag to see why.");
 
-        if (measuring)
-        {
-            var heavy = Parts.Where(p => p.CanTurnOff && PerFrame(p) >= Math.Max(1.0, frame * 0.06)).OrderByDescending(PerFrame).Take(3).ToList();
-            foreach (Part part in heavy) lines.Add($"{part.Name} takes {PerFrame(part):0.0} ms of every {frame:0} ms. Turn it off for more FPS.");
-            if (slow && ours < frame * 0.3) lines.Add("Most of it is Among Us itself. Try a lower Resolution in Settings > Config.");
-            else if (slow && heavy.Count == 0) lines.Add($"Hydralum takes {ours:0.0} ms of every {frame:0} ms, spread over many small things.");
-        }
+        var heavy = Parts.Where(p => p.CanTurnOff && PerFrame(p) >= Math.Max(1.0, frame * 0.06)).OrderByDescending(PerFrame).Take(3).ToList();
+        foreach (Part part in heavy) lines.Add($"{part.Name} takes {PerFrame(part):0.0} ms of every {frame:0} ms. Turn it off for more FPS.");
+        if (slow && ours < frame * 0.3) lines.Add("Most of it is Among Us itself. Try a lower Resolution in Settings > Config.");
+        else if (slow && heavy.Count == 0) lines.Add($"Hydralum takes {ours:0.0} ms of every {frame:0} ms, spread over many small things.");
 
         var recent = Stutters.Where(s => time - s.At < 60f && s.Cause != Loading).ToList();
         if (recent.Count >= 2)
@@ -149,18 +145,10 @@ internal sealed class LagMeter
         return string.Join("\n", lines);
     }
 
-    internal string Speed(float limit, int ping)
-        => $"{Fps:0} FPS (limit {limit:0}){(ping > 0 ? $", ping {ping} ms" : "")}";
-
     internal string Uses()
     {
         if (Frames == 0) return "Nothing yet.";
         var most = Parts.Select(p => (p.Name, took: PerFrame(p))).Where(p => p.took >= 0.05).OrderByDescending(p => p.took).Take(8).ToList();
         return most.Count == 0 ? "Next to nothing." : string.Join("\n", most.Select(p => $"{p.Name}: {p.took:0.0} ms"));
     }
-
-    internal string StutterList(float time)
-        => Stutters.Count == 0 ? "None." : string.Join("\n", Enumerable.Reverse(Stutters).Select(s => $"{s.Milliseconds:0} ms, {Ago(time - s.At)} ago: {s.Cause}"));
-
-    private static string Ago(float seconds) => seconds < 60f ? $"{Math.Max(0, seconds):0} s" : $"{seconds / 60f:0} min";
 }

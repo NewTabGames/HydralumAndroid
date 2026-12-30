@@ -83,7 +83,9 @@ public class Utilities {
         extractZipFromStream(zis, outputFolder, null);
     }
 
-    public static void extractZipFromStream(ZipInputStream zis, File outputFolder, @Nullable String keepExistingPrefix) throws IOException {
+    /** Returns the names of the files. */
+    public static List<String> extractZipFromStream(ZipInputStream zis, File outputFolder, @Nullable String keepExistingPrefix) throws IOException {
+        List<String> names = new ArrayList<>();
         if (!outputFolder.exists() && !outputFolder.mkdirs()) {
             throw new IOException("Failed to create output directory: " + outputFolder.getAbsolutePath());
         }
@@ -104,6 +106,7 @@ public class Utilities {
                     throw new IOException("Blocked zip entry outside output folder: " + entryName);
                 }
 
+                if (!ze.isDirectory()) names.add(entryName);
                 if (ze.isDirectory()) {
                     if (!target.exists() && !target.mkdirs()) {
                         throw new IOException("Failed to create directory: " + targetPath);
@@ -129,7 +132,18 @@ public class Utilities {
 
                 zis.closeEntry();
             }
+        if (names.isEmpty()) throw new IOException("There are no files in the zip");
+        return names;
     }
+
+    private static long appUpdated(Context context) {
+        try {
+            return context.getPackageManager().getPackageInfo(context.getPackageName(), 0).lastUpdateTime;
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            return 0;
+        }
+    }
+
     // True when target already holds exactly this entry (same size and CRC-32). Reading is much cheaper than
     // writing on slow storage. Entries whose size or CRC isn't in the local header are always rewritten.
     private static boolean isUnchanged(ZipEntry ze, File target) {
@@ -152,13 +166,20 @@ public class Utilities {
     }
 
     public static void extractZipFromAssets(Context context, String assetName, File outputFolder, @Nullable String keepExistingPrefix) {
+        Unpacked unpacked = new Unpacked(new File(context.getFilesDir(), "unpacked/" + assetName + ".txt"), appUpdated(context), outputFolder);
+        long began = System.currentTimeMillis();
         try {
-            try (InputStream is = context.getAssets().open(assetName);
-                 ZipInputStream zis = new ZipInputStream(new BufferedInputStream(is))) {
-                  extractZipFromStream(zis, outputFolder, keepExistingPrefix);
+            boolean current = unpacked.isCurrent();
+            if (!current) {
+                unpacked.forget();
+                try (InputStream is = context.getAssets().open(assetName);
+                     ZipInputStream zis = new ZipInputStream(new BufferedInputStream(is))) {
+                    unpacked.save(extractZipFromStream(zis, outputFolder, keepExistingPrefix), keepExistingPrefix);
+                }
             }
+            StartLog.step(assetName + (current ? " is in place, " : " unpacked, ") + (System.currentTimeMillis() - began) + " ms");
         } catch (IOException e) {
-            Log.e(TAG, "Failed to extract " + assetName + " from assets!", e);
+            StartLog.failed("Failed to extract " + assetName + " from assets!", e);
         }
     }
 

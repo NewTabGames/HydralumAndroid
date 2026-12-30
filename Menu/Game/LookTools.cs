@@ -1,4 +1,4 @@
-// This menu's theme, and the theme of the parts Hydra and Malum draw themselves (radar, replay, wardrobe, notifications).
+// This menu's theme, and the theme of the parts Hydra and Malum draw themselves (radar, replay, wardrobe).
 
 using System;
 using System.Globalization;
@@ -51,6 +51,8 @@ internal static class LookTools
     internal static void Tick()
     {
         HydraShared.ChatPageOpen = MenuPlugin.Window.Showing(LooksChatPages.ChatTab);
+        AiPages.Tick();
+        MainMenuPages.Tick();
 
         // Malum's Ping / FPS line: in the middle, just above the bottom edge
         float size = Mathf.Max(1f, Screen.height / 1080f);

@@ -64,6 +64,7 @@ import dev.allofus.fusioncore.BuildConfig;
 import dev.allofus.fusioncore.R;
 import dev.allofus.fusioncore.tools.CrashDetector;
 import dev.allofus.fusioncore.tools.GlobalMetadata;
+import dev.allofus.fusioncore.tools.StartLog;
 import dev.allofus.fusioncore.tools.Utilities;
 
 /** The first screen: checks everything the menu needs, fixes what it can, and starts the game. */
@@ -462,12 +463,29 @@ public class SetupActivity extends AppCompatActivity {
                     .setPositiveButton("OK", null).show();
             return;
         }
-        getPreferences(MODE_PRIVATE).edit().putLong(STARTED, System.currentTimeMillis()).apply();
+        SharedPreferences saved = getPreferences(MODE_PRIVATE);
+        boolean quick = QuickStart.next(saved, last(), updated());
+        saved.edit().putLong(STARTED, System.currentTimeMillis()).apply();
         Intent intent = new Intent(this, BootstrapActivity.class)
+                .putExtra(BootstrapActivity.EXTRA_QUICK, quick)
                 .putExtra(BootstrapActivity.EXTRA_TARGET_PACKAGE, GAME)
                 .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION | Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         startActivity(intent);
         finish();
+    }
+
+    private ModFiles.Start last() {
+        long started = getPreferences(MODE_PRIVATE).getLong(STARTED, 0);
+        File bepInEx = new File(Utilities.getExternalFusionCoreDirectory(GAME, null), "BepInEx");
+        return CrashDetector.OUT_OF_MEMORY.equals(ended(started)) ? ModFiles.Start.NONE : ModFiles.lastStart(new File(bepInEx, "LogOutput.log"), started).result();
+    }
+
+    private long updated() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime;
+        } catch (PackageManager.NameNotFoundException e) {
+            return 0;
+        }
     }
 
     // ---- Signing in ----------------------------------------------------------------------------------
@@ -475,7 +493,8 @@ public class SetupActivity extends AppCompatActivity {
     private String accountState(Account.Saved account) {
         if (MicroG.account(this) != null) {
             return account != null && account.works() ? "Signed in. It renews by itself."
-                    : MicroG.wrong() == null ? "Renewing your sign-in..." : MicroG.wrong() + " Sign in again for free chat.";
+                    : MicroG.wrong() == null ? "Renewing your sign-in..."
+                    : MicroG.wrong() + (MicroG.problem() == MicroG.Problem.INTERNET ? " It tries again when the game starts." : " Sign in again for free chat.");
         }
         return account == null ? "Not signed in. Needed for free chat."
                 : !account.works() ? "Your sign-in has expired. Sign in again for free chat."
@@ -757,9 +776,12 @@ public class SetupActivity extends AppCompatActivity {
                         + ", Android " + Build.VERSION.RELEASE + ", " + String.join(" ", Build.SUPPORTED_ABIS) + ", " + memory() + "\n\n");
                 if (report != null) for (Row row : report.rows) text.append(row.mark()).append("  ").append(row.title()).append(": ").append(row.text()).append('\n');
                 out.write(text.toString().getBytes(StandardCharsets.UTF_8));
+                append(out, StartLog.file(this), 1 << 18);
+                append(out, StartLog.previous(this), 1 << 18);
+                append(out, MicroG.log(this), 1 << 16);
                 if (canWrite()) {
                     append(out, new File(Utilities.getExternalFusionCoreDirectory(GAME, null), "BepInEx/LogOutput.log"), 3 << 20);
-                    append(out, newestCrash(), 1 << 20);
+                    append(out, newestCrash(), 1 << 20, true);
                     append(out, new File(Utilities.getExternalFusionCoreDirectory(GAME, null), "BepInEx/" + ModFiles.LAST_LOG), 1 << 20);
                 }
             }
@@ -783,10 +805,15 @@ public class SetupActivity extends AppCompatActivity {
 
     // The end of a long file says more than its start.
     private static void append(FileOutputStream out, File file, int most) throws IOException {
+        append(out, file, most, false);
+    }
+
+    // A log matters most at its end, a crash file at its start
+    private static void append(FileOutputStream out, File file, int most, boolean start) throws IOException {
         if (file == null || !file.isFile()) return;
         out.write(("\n\n===== " + file.getName() + " =====\n").getBytes(StandardCharsets.UTF_8));
         try (RandomAccessFile in = new RandomAccessFile(file, "r")) {
-            in.seek(Math.max(0, in.length() - most));
+            in.seek(start ? 0 : Math.max(0, in.length() - most));
             byte[] end = new byte[(int) Math.min(in.length(), most)];
             in.readFully(end);
             out.write(MenuFiles.hideTokens(new String(end, StandardCharsets.UTF_8)).getBytes(StandardCharsets.UTF_8));

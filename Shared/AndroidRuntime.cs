@@ -295,6 +295,12 @@ internal static class AndroidShared
     // The combined touch menu is showing its Chat page (Hydra's copy only), so new messages don't need a pop-up.
     internal static bool ChatPageOpen;
 
+    // The touch menu draws the notifications in its own font (Hydra's copy only), so Hydra doesn't.
+    internal static bool DrawsNotices;
+
+    // How many of them are on the screen: only those get older, so the ones that wait for room aren't over before they're seen.
+    internal static int NoticesShown;
+
     // A message of the touch menu is where the Ping / FPS line goes (Malum's copy only), so that line waits: it would be on top.
     internal static bool MessageOnPing;
 
@@ -436,7 +442,7 @@ internal static class AndroidFolders
         activity.Call("startActivity", intent);
     }
 
-    private static Il2CppSystem.Object Text(string text) => (Il2CppSystem.String)text;
+    internal static Il2CppSystem.Object Text(string text) => (Il2CppSystem.String)text;
 }
 
 // ---------------------------------------------------------------------------------------------------

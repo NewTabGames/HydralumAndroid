@@ -33,10 +33,7 @@ string cleanCur = CurrentHydralumVersion.TrimStart('v', 'V');	string cleanCur = 
 string displayCurVer = CurrentHydralumVersion.TrimStart('v', 'V');	string displayCurVer = HydralumAndroidBrand.Version.TrimStart('v', 'V');
 public const string GitHubUrl = "https://github.com/NewTabGames/Hydralum";	public const string GitHubUrl = HydralumAndroidBrand.ReleasesUrl;
 
-# Hydra Blacklist / Anti-Bot lists: the Android font is wider, so "Remove" and the "Manual" badge clipped at the PC widths.
-GUILayout.Button("Remove", GUILayout.Width(70))	GUILayout.Button("Remove", GUILayout.Width(100))
-GUILayout.Label(badge, _badgeStyle, GUILayout.Width(58));	GUILayout.Label(badge, _badgeStyle, GUILayout.Width(80));
-GUILayout.Button(whitelisted ? "Remove" : "Whitelist", GUILayout.Width(80))	GUILayout.Button(whitelisted ? "Remove" : "Whitelist", GUILayout.Width(115))
+# Hydra Whitelist: the Android font is wider, so "Paste" and "Add" were cut off.
 GUILayout.Width(MainUI.FeaturePaneSize.x - 50 - 120 * s), GUILayout.Height(24 * s))) typing = true;	GUILayout.Width(MainUI.FeaturePaneSize.x - 50 - 145 * s), GUILayout.Height(24 * s))) typing = true;
 GUILayout.Button("Paste", GUILayout.Width(60 * s), GUILayout.Height(24 * s))	GUILayout.Button("Paste", GUILayout.Width(75 * s), GUILayout.Height(24 * s))
 GUILayout.Button("Add", GUILayout.Width(50 * s), GUILayout.Height(24 * s))	GUILayout.Button("Add", GUILayout.Width(60 * s), GUILayout.Height(24 * s))
@@ -224,3 +221,15 @@ private static void KickPlayer(PlayerControl player, uint level)	internal static
 
 # Color Sniper as host: asking for a color the game counts as taken went on without end and closed the game (Malum/ColorClaim.cs).
 PlayerControl.LocalPlayer.CmdCheckColor(target);	HydralumAndroid.Malum.ColorClaim.Take(target);
+
+# Says it's the Android menu, so the AI can know its own places and that there's no Delete key.
+["dumb"] = wantDumb, ["history"]	["dumb"] = wantDumb, ["android"] = true, ["history"]
+
+# Main Menu: its settings get a file of their own and are kept right away, and its font comes from the touch menu (Malum/MainMenuGlue.cs).
+MainMenuLook.Bind(Config);	HydralumAndroid.Malum.MainMenuGlue.Bind();
+string file = MenuFonts.FileOf(name);	// Android: see Malum/MainMenuGlue.cs
+font = GameButtonText.LoadFont(file, games);	font = HydralumAndroid.Malum.MainMenuGlue.Font(name, games);
+
+# Notifications: the touch menu draws them in its own font (Menu/Ui/Notices.cs). Hydra still does while an old window or the sign-in is open.
+// Hydra's own skin copy, so the message size doesn't depend on whether MalumMenu was opened.	if(HydralumAndroid.Hydra.AndroidShared.DrawsNotices) return;
+return Screen.height / 2 / (int)BoxSize.y;	return HydralumAndroid.Hydra.AndroidShared.NoticesShown > 0 ? HydralumAndroid.Hydra.AndroidShared.NoticesShown : Screen.height / 2 / (int)BoxSize.y;

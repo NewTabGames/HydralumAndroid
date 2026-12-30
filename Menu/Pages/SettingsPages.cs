@@ -27,7 +27,6 @@ internal static class SettingsPages
         new Page("Config", Config, () => $"{HydraConfig.config.currentConfig} {string.Join(",", HydraConfig.config.configList)} {Profiles.CurrentProfile} {Profiles.Profiles.Count}"),
         new Page("Logging", Logging, () => $"{Lobbies.Entries.Count} {Players.Entries.Count}"),
         LogPages.ConsoleTab(),
-        LagPages.Tab(),
         ErrorPages.ErrorsTab(),
         new Page("Themes", Themes, () => $"{LookTools.Theme} {LookTools.Rainbow} {saved.Count} {gradientCount}") { Tick = ReadSaved },
         LooksChatPages.SpooferTab(),
@@ -52,7 +51,8 @@ internal static class SettingsPages
         ("Normal Menu", MenuType.Normal, "Everything, in categories and tabs."),
         ("Pill Menu", MenuType.Pill, "Search bar only. You can drag it anywhere."),
         ("Side Tabs", MenuType.SideTabs, "Only the tabs. The Hydralum button opens and closes them."),
-        ("Neon Menu", MenuType.Neon, "A window with tabs along the top. Drag its title to move it."),
+        ("Neon Menu", MenuType.Neon, "A window with tabs along the top."),
+        ("Sicko Menu", MenuType.Compact, "A small window with more options on each line."),
         ("PC Version", MenuType.Pc, "The real Malum and Hydra menus. Their Menu Type button brings you back here."),
     };
 
@@ -63,8 +63,12 @@ internal static class SettingsPages
 
     private static readonly Page SizePage = new("Menu size", p =>
     {
-        foreach (var (name, factor) in Sizes) p.Option(name, () => name == Nearest(Sizes, Platform.SizeFactor), () => Platform.SizeFactor = factor);
+        foreach (var (name, factor) in Sizes) p.Option(name, () => name == SizeName, () => Platform.SizeFactor = factor);
+        p.Info("Two fingers on the menu resize it too.");
     });
+
+    // Two fingers can leave it between two of them.
+    private static string SizeName => Sizes.FirstOrDefault(s => Math.Abs(s.factor - Platform.SizeFactor) < 0.005f).name ?? "Custom";
 
     private static readonly Page TextSizePage = new("Text size", p =>
     {
@@ -98,31 +102,34 @@ internal static class SettingsPages
     private static void Menu(PageBuilder p)
     {
         p.Heading("Saving");
-        p.Action("Save all settings", "Save", Save, "Unsaved changes are gone after a restart.");
+        p.Action("Save all settings", "Save", Save, "This page saves by itself. Cheats need this button.");
 
         p.Heading("This menu");
         p.Link("Menu Type", TypePage, () => MenuTypes.First(t => t.type == Platform.Type).name, "In Pill Menu, search for \"Menu Type\" to change back.");
         p.Switch("Transparent", () => Platform.Transparent, v => Platform.Transparent = v);
         p.Switch("Rounded", () => Platform.Rounded, v => Platform.Rounded = v, "Round corners on every menu type.");
-        p.Link("Menu size", SizePage, () => Nearest(Sizes, Platform.SizeFactor));
+        p.Link("Menu size", SizePage, () => SizeName);
         p.Link("Text size", TextSizePage, () => Nearest(TextSizes, Platform.TextFactor));
         p.Link("Font", FontPage, () => Fonts.Name(Platform.FontName));
+        p.Link("Customize", LookPages.Customize);
 
         p.Heading("Account");
         p.Action("Innersloth sign-in", "Open", OpenAccount, SignInNote());
 
         p.Heading("Notifications");
-        p.Switch("Disable Notifications", () => HydraConfig.notifications.disableNotifications, v => HydraConfig.notifications.disableNotifications = v, "Hides Hydra's pop-up messages, including alerts and new chat messages.");
+        p.Switch("Disable Notifications", () => HydraConfig.notifications.disableNotifications, v => { HydraConfig.notifications.disableNotifications = v; Saving.KeepInHydra("DisableNotifications", v); }, "Hides Hydra's pop-up messages, including alerts and new chat messages.");
         p.Action("Clear Notifications", "Clear", HydraConfig.notifications.ClearNotifications);
-        p.Switch("Version Warning Popup", () => MalumRoot.showVersionWarning.Value, v => MalumRoot.showVersionWarning.Value = v, "For Malum. Warns you if it doesn't support your Among Us version.");
+        p.Switch("Version Warning Popup", () => MalumRoot.showVersionWarning.Value, v => { MalumRoot.showVersionWarning.Value = v; Saving.Keep(MalumRoot.showVersionWarning); }, "For Malum. Warns you if it doesn't support your Among Us version.");
 
         p.Heading("Unload");
-        p.Action("Eject Everything", "Eject", () =>
-        {
-            Saving.Finish();
-            HydraConfig.Eject();
-            global::MalumMenu.Utils.Eject();
-        }, "Switches it all off and removes the menus until you restart the game.").Sure();
+        p.Action("Eject Everything", "Eject", Eject, "Switches it all off and removes the menus until you restart the game.").Sure();
+    }
+
+    internal static void Eject()
+    {
+        Saving.Finish();
+        HydraConfig.Eject();
+        global::MalumMenu.Utils.Eject();
     }
 
     private static void Save()
@@ -362,7 +369,7 @@ internal static class SettingsPages
     private static bool IsOn(string theme) => !LookTools.Rainbow && string.Equals(LookTools.Theme, theme, StringComparison.OrdinalIgnoreCase);
 
     // The first preset is the normal look.
-    private static string NormalColor => Platform.Neon ? "purple" : "green";
+    private static string NormalColor => Platform.Neon ? "purple" : Platform.Compact ? "pink" : "green";
     private static string ThemeName(string name, string hex) => hex.Length == 0 ? $"Normal ({NormalColor})" : name;
 
     private static readonly Page SolidPage = new("Solid Theme", p =>
@@ -433,7 +440,7 @@ internal static class SettingsPages
         p.Action("Theme Files", "Edit", ThemeStore.OpenFolder);
 
         p.Heading("Radar and more");
-        p.Action("Use This Theme There Too", "Copy", () => { LookTools.CopyToOverlays(); Say("Copied."); }, "Colors the radar, replay, wardrobe overlay and notifications.");
+        p.Action("Use This Theme There Too", "Copy", () => { LookTools.CopyToOverlays(); Say("Copied."); }, "Colors the radar, replay and wardrobe overlay.");
     }
 
     // ---- Stuff (joke options, hidden unless switched on in Config, as on PC) -----------------------

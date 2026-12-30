@@ -29,12 +29,14 @@ public class MenuPlugin : BasePlugin
         Window = new MenuWindow(MenuPages.All());
         Window.HideFloating = () => !Platform.GameLoaded || OldMenus.AnyOpen || SignIn.IsOpen;
         Window.OpenPc = OldMenus.Open;
+        Window.Disable = SettingsPages.Eject;
         HydraShared.PickMenuType = MalumShared.PickMenuType = OldMenus.PickType;
         ScreenTools.Say = message => Window.Say(message);
         ButtonStore.Word = GameButtons.Word;
         ButtonStore.SetWord = GameButtons.SetWord;
         ButtonStore.Font = () => Platform.ButtonFont;
         ButtonStore.ChooseFont = Fonts.ChooseForButtons;
+        HydralumAndroid.Malum.MainMenuGlue.Font = Fonts.ForMainMenu;
         var harmony = new Harmony("com.newtabgames.hydralum.androidmenu");
         InputGuard.Install(harmony);
         UnityErrors.Install(harmony);
@@ -53,6 +55,7 @@ public class MenuDriver : MonoBehaviour
 {
     private string lastError, lastButtonError;
     private bool removed, started, updateShown;
+    private float tabTime = Smooth.LeastTime;
 
     public MenuDriver(IntPtr ptr) : base(ptr) { }
 
@@ -95,6 +98,7 @@ public class MenuDriver : MonoBehaviour
     private void OnApplicationPause(bool away)
     {
         if (!away || !started || removed) return;
+        SessionLog.Paused();
         try { Hud.SaveNow(); Saving.Finish(); }
         catch (Exception ex) { Platform.LogError($"Saving: {ex}"); }
     }
@@ -115,7 +119,7 @@ public class MenuDriver : MonoBehaviour
                 Saving.Start();
                 DtlsOnce();
                 OffOnce();
-                Lag.On = Platform.FindLag;
+                Lag.Start();
                 Log($"Screen: {Screen.width}x{Screen.height}, phone {Platform.DisplaySize.x}x{Platform.DisplaySize.y}, density {Platform.Dpi}");
                 if (Platform.HighRefresh && RefreshRate.Ask(true)) global::MalumMenu.CheatToggles.unlockFps = true;
             }
@@ -123,6 +127,7 @@ public class MenuDriver : MonoBehaviour
             ScreenTools.Tick(Time.unscaledDeltaTime);
             Platform.TickText();
             Commands.Tick();
+            if (MenuPlugin.Window.IsOpen && HydraShared.Toasts.TryDequeue(out string said)) MenuPlugin.Window.Say(said);
             MenuPlugin.Window.Tick();
             if (!updateShown && MenuPlugin.Window.ShowsUpdate)
             {
@@ -134,11 +139,12 @@ public class MenuDriver : MonoBehaviour
             TouchExtras.Tick();
             HostTools.Tick();
             LookTools.Tick();
+            OldMenus.Resize();
             SignIn.Tick();
             EditedFiles.Tick();
             Smooth.Tick(MenuPlugin.Window.UpdateTo != null);
             if (Smooth.Preparing && !MenuPlugin.Window.IsOpen && LobbyBehaviour.Instance == null && ShipStatus.Instance == null) Smooth.Prepare();
-            else if (Platform.GameLoaded && ShipStatus.Instance == null && (MenuPlugin.Window.IsOpen || LobbyBehaviour.Instance == null)) MenuPlugin.Window.MakeAhead(4f);
+            else if (!MenuPlugin.Window.AllAhead && Platform.GameLoaded && ShipStatus.Instance == null && (MenuPlugin.Window.IsOpen || LobbyBehaviour.Instance == null)) MenuPlugin.Window.MakeAhead(tabTime = Smooth.TabTime(tabTime, Time.unscaledDeltaTime, Lag.Limit));
             Smooth.FrameEnd();
         }
         catch (Exception ex)
@@ -196,6 +202,36 @@ internal static class OldMenus
 
     // `point` counts down from the top of the screen.
     internal static bool ButtonsCover(Vector2 point) => HydralumAndroid.Hydra.TouchOverlay.Covers(point) || HydralumAndroid.Malum.TouchOverlay.Covers(point);
+
+    // Two fingers on one of their windows, like on the touch menus that can be moved.
+    private static readonly Pinch pinch = new();
+    private static readonly Func<Fingers.Touch, bool> onWindow = touch => AnyOpen && Platform.Fingers.IsMenus(touch.Id) && !ButtonsCover(new Vector2(touch.At.x, Screen.height - touch.At.y));
+    private static bool resizing, resizingHydra;
+
+    internal static void Resize()
+    {
+        float change = pinch.Look(Platform.Touches, onWindow, -1, Time.unscaledTime, Screen.height * 0.03f);
+        bool hydra = HydraShared.IsOpen("Hydra");
+        if (pinch.Active && AnyOpen)
+        {
+            resizing = true;
+            resizingHydra = hydra;
+            GUIUtility.hotControl = 0;      // what the fingers landed on isn't tapped or dragged any more
+            if (hydra) global::HydraMenu.ui.MainUI.scale = Mathf.Clamp(global::HydraMenu.ui.MainUI.scale / change, 0.5f, 2f);
+            else global::MalumMenu.MenuUI.uiScale = Mathf.Clamp(global::MalumMenu.MenuUI.uiScale / change, 0.5f, 2f);
+        }
+        else if (resizing)
+        {
+            resizing = false;
+            // Saved right away, as the size without what a changed Resolution adds to it
+            if (resizingHydra) Saving.KeepInHydra("UiScale", global::HydraMenu.ui.MainUI.scale / lastFactor);
+            else if (global::MalumMenu.MalumMenu.menuScale != null)
+            {
+                global::MalumMenu.MalumMenu.menuScale.Value = global::MalumMenu.MenuUI.uiScale / lastFactor;
+                Saving.Keep(global::MalumMenu.MalumMenu.menuScale);
+            }
+        }
+    }
 
     // Their size at the resolution the game started with
     private static float hydraSize, malumSize, hydraSet, malumSet, lastFactor = 1f;

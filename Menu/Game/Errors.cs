@@ -172,10 +172,25 @@ internal static class Errors
             text.Append($"\n===== Errors from {(ours ? "Hydralum" : "the game")}: {list.Count} =====\n");
             foreach (Entry e in list) text.Append($"[{e.Began:HH:mm:ss}{(e.Count > 1 ? $" to {e.Last:HH:mm:ss}, {e.Count}x" : "")}, {e.Place}] {e.Source}: {e.Text}\n");
         }
+        text.Append($"\n===== Lag =====\n{SessionLog.Lagged()}\n");
+        text.Append(SignInLog());
         text.Append($"\n===== Crashes: {Crashes.Count} =====\n");
         foreach (Crash crash in Crashes) text.Append($"{crash.When}: {crash.What}\n");
         if (Crashes.Count > 0) text.Append("\n===== The newest crash =====\n").Append(ReportOf(Crashes[0]));
         return Hide(text.ToString());
+    }
+
+    // The app writes it (MicroG.java), next to the sign-in: when it was renewed, or why it wasn't.
+    private static string SignInLog()
+    {
+        try
+        {
+            string account = Environment.GetEnvironmentVariable("HYDRALUM_ACCOUNT");
+            if (string.IsNullOrEmpty(account)) return "";
+            string file = Path.Combine(Path.GetDirectoryName(account), "hydralum-sign-in-log.txt");
+            return File.Exists(file) ? $"\n===== Sign-in =====\n{Read(file, 20000)}" : "";
+        }
+        catch (Exception ex) { return $"\n===== Sign-in =====\n{ex.Message}\n"; }
     }
 
     // A sign-in must never end up in something people send around.

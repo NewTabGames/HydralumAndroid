@@ -44,10 +44,12 @@ internal static class AccountLogin
     private static long nextLook;
     private static DateTime seen;         // when the file in use was written
     private static bool used, pasted;      // since the game was started
+    private static string usedBy = "";    // the account the game is signed in to
+    private static long askedUntil;       // microG's window was opened
     private static bool microG;            // the app renews it
 
     // The app says where. Older versions of it don't.
-    private static string StorePath =>
+    internal static string StorePath =>
         Environment.GetEnvironmentVariable("HYDRALUM_ACCOUNT") is { Length: > 0 } path ? path : OldStorePath;
     private static string OldStorePath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "hydralum-account.txt");
@@ -73,10 +75,11 @@ internal static class AccountLogin
         {
             if (!string.IsNullOrEmpty(__result)) return; // a real Google Play token: leave it alone
             Load();
-            if (HasUsableToken)
+            if (HasUsableToken && !Refused())
             {
                 __result = token;
                 used = true;
+                usedBy = email;
                 AndroidBoot.Log.LogInfo("Using the saved Innersloth sign-in for the game's Google login");
             }
         }
@@ -86,17 +89,79 @@ internal static class AccountLogin
         }
     }
 
-    internal static bool HasUsableToken => HasToken && Remaining > TimeSpan.FromSeconds(60);
+    // The game asks again right away when its login is refused, and never stops by itself. So after a few times microG gets
+    // a new one, and when there's still none that works the game goes on without: a guest, and the sign-in window opens.
+    private const int Tries = 3;
+    private const long Again = 30_000, RenewalTime = 20_000;
+    private static string given, refused;
+    private static int times;
+    private static long givenAt, renewalEnds;
+
+    private static bool Refused()
+    {
+        long now = Environment.TickCount64;
+        if (now - givenAt > Again) renewalEnds = 0;
+        if (token != given || now - givenAt > Again) times = 0;
+        given = token;
+        givenAt = now;
+        if (++times <= Tries) return false;
+        if (renewalEnds == 0 && microG && Renew())
+        {
+            renewalEnds = now + RenewalTime;
+            AndroidBoot.Log.LogWarning("The saved sign-in was refused, asking microG for a new one");
+        }
+        if (now < renewalEnds) return false;       // the game keeps trying meanwhile
+        renewalEnds = 0;
+        refused = token;
+        AndroidBoot.Log.LogWarning("The saved sign-in was refused, so the game goes on without it. Is the phone's clock right?");
+        return true;
+    }
+
+    // The app does it (MicroG.java) and saves it where Load looks.
+    private static bool Renew()
+    {
+        try
+        {
+            var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+            new AndroidJavaClass("dev.allofus.fusioncore.setup.MicroG").CallStatic("refused", player.GetStatic<AndroidJavaObject>("currentActivity"), AndroidFolders.Text(token));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            AndroidBoot.Log.LogWarning($"Asking microG: {ex.Message}");
+            return false;
+        }
+    }
+
+    internal static bool HasUsableToken => HasToken && token != refused && Remaining > TimeSpan.FromSeconds(60);
     internal static TimeSpan Remaining => expiresUnix == 0 ? TimeSpan.Zero : DateTimeOffset.FromUnixTimeSeconds(expiresUnix) - DateTimeOffset.UtcNow;
     internal static bool HasToken { get { Load(); return token != null; } }
     internal static string Email => email;
     internal static bool Used => used;
+    // Signed in while the game was open, so it doesn't use it yet
+    internal static bool IsNew { get { Load(); return pasted && !used && HasUsableToken; } }
+    // The player changes the account now: asking again for the same sign-in isn't the game refusing it
+    internal static void Taken()
+    {
+        pasted = false;
+        times = 0;
+    }
+    internal static void Asked() => askedUntil = Environment.TickCount64 + 300_000;
+
+    // The newest sign-in for the account the game is already on, or null.
+    internal static string Renewed()
+    {
+        Load();
+        return HasUsableToken && email.Length > 0 && email == usedBy ? token : null;
+    }
+
     // One line for the touch menu's sign-in row.
     internal static string Note
         => !HasToken ? "Not signed in. Needed for free chat."
             : !HasUsableToken && MicroG ? "microG couldn't renew your sign-in. Sign in again for free chat."
             : !HasUsableToken ? "Your sign-in has expired. Sign in again for free chat."
-            : pasted && !used ? "Saved. Restart the game to use it."
+            : AccountSwitch.SigningIn || pasted && !used ? "Saved. The game uses it at the main menu."
+            : AccountSwitch.IsGuest ? "You're playing as a guest. Your sign-in is saved."
             : MicroG ? "Signed in. It renews by itself."
             : $"Signed in. Expires in {(int)Remaining.TotalMinutes} min.";
     internal static bool MicroG { get { Load(); return microG; } }
@@ -127,8 +192,8 @@ internal static class AccountLogin
             if (jwt == null) return "That link has no sign-in token in it. Finish signing in first, then copy the address.";
         }
 
-        if (!TryParse(jwt, out long exp, out string aud, out string mail, out string error)) return error;
-        if (DateTimeOffset.FromUnixTimeSeconds(exp) <= DateTimeOffset.UtcNow.AddSeconds(60)) return "That sign-in has already expired. Sign in again and paste the new link.";
+        if (!TryParse(jwt, DateTime.UtcNow, out long exp, out string aud, out string mail, out string error)) return error;
+        if (DateTimeOffset.FromUnixTimeSeconds(exp) <= DateTimeOffset.UtcNow.AddSeconds(60)) return "That sign-in has already expired. Sign in again and paste the new link. If it's new, check your phone's clock.";
 
         token = jwt; expiresUnix = exp; audience = aud; email = mail; pasted = true; used = false;
         StopMicroG();
@@ -169,12 +234,12 @@ internal static class AccountLogin
             token = null; expiresUnix = 0; audience = ""; email = "";
             if (written == default) return;
             string jwt = File.ReadAllText(StorePath).Trim();
-            if (TryParse(jwt, out long exp, out string aud, out string mail, out _))
+            if (TryParse(jwt, written, out long exp, out string aud, out string mail, out _))
             {
                 token = jwt; expiresUnix = exp; audience = aud; email = mail;
             }
-            // Renewing the account the game already uses needs no restart
-            if (again && !(used && microG && email == before)) { pasted = true; used = false; }
+            // Renewing the account the game already uses changes nothing, unless the player just signed in again
+            if (again && (Environment.TickCount64 < askedUntil || !(used && microG && email == before))) { pasted = true; used = false; askedUntil = 0; }
         }
         catch (Exception ex)
         {
@@ -197,7 +262,8 @@ internal static class AccountLogin
     }
 
     // Reads exp/aud/email from the JWT payload. The signature is checked by EOS, not here.
-    private static bool TryParse(string jwt, out long exp, out string aud, out string mail, out string error)
+    // It can't last longer than it does when it's new, counted from when it was saved, whatever the phone's clock says.
+    private static bool TryParse(string jwt, DateTime saved, out long exp, out string aud, out string mail, out string error)
     {
         exp = 0; aud = ""; mail = ""; error = null;
         string[] parts = (jwt ?? "").Split('.');
@@ -209,6 +275,8 @@ internal static class AccountLogin
             using JsonDocument doc = JsonDocument.Parse(Encoding.UTF8.GetString(Convert.FromBase64String(b64)));
             JsonElement root = doc.RootElement;
             if (!root.TryGetProperty("exp", out JsonElement expEl) || !expEl.TryGetInt64(out exp)) { error = "The token has no expiry."; return false; }
+            if (root.TryGetProperty("iat", out JsonElement iatEl) && iatEl.TryGetInt64(out long made) && made > 0)
+                exp = Math.Min(exp, Math.Min(new DateTimeOffset(saved).ToUnixTimeSeconds(), DateTimeOffset.UtcNow.ToUnixTimeSeconds()) + exp - made);
             if (root.TryGetProperty("aud", out JsonElement audEl))
                 aud = audEl.ValueKind == JsonValueKind.Array ? (audEl.EnumerateArray().FirstOrDefaultString() ?? "") : (audEl.GetString() ?? "");
             if (root.TryGetProperty("email", out JsonElement mailEl)) mail = mailEl.GetString() ?? "";
@@ -309,7 +377,7 @@ internal static class AccountPanel
 
     private const string Steps =
         "1. Tap Sign In with microG and pick your Google account. It renews by itself.\n" +
-        "2. Tap Close Game, then start it again from the Hydralum app.\n\n" +
+        "2. The game signs in by itself at the main menu.\n\n" +
         "If microG doesn't work, use a link. It lasts an hour: tap Open Sign-In and sign in. Then copy the page's URL and tap Paste & Save, or tap Share in the browser's menu, then Hydralum.";
 
     // The app's own window (MicroGActivity.java), over the game.
@@ -319,7 +387,8 @@ internal static class AccountPanel
         {
             var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
             new AndroidJavaClass("dev.allofus.fusioncore.setup.MicroGActivity").CallStatic("open", player.GetStatic<AndroidJavaObject>("currentActivity"));
-            return "After signing in, tap Close Game, then start it again from the Hydralum app.";
+            AccountLogin.Asked();
+            return "After you pick your account, the game signs in at the main menu.";
         }
         catch (Exception ex)
         {
@@ -337,6 +406,7 @@ internal static class AccountPanel
         if (!AccountLogin.HasToken) { state = "Not signed in. The game is using a guest account (quick chat only)."; stateColor = Warn; }
         else if (!AccountLogin.HasUsableToken && AccountLogin.MicroG) { state = "microG couldn't renew your sign-in. Try it again, or use a link."; stateColor = Warn; }
         else if (!AccountLogin.HasUsableToken) { state = "Your sign-in has expired. Sign in again and paste the new link."; stateColor = Warn; }
+        else if (AccountSwitch.IsGuest) { state = "You're playing as a guest. Your sign-in is saved."; stateColor = Warn; }
         else
         {
             state = $"Signed in{(AccountLogin.Email.Length > 0 ? " as " + AccountLogin.Email : "")}. {(AccountLogin.MicroG ? "It renews by itself." : $"Expires in {Math.Max(0, (int)AccountLogin.Remaining.TotalMinutes)} min.")}";
@@ -397,20 +467,24 @@ internal static class AccountPanel
         {
             string error = AccountLogin.TrySet(GUIUtility.systemCopyBuffer);
             GUIUtility.systemCopyBuffer = ""; // don't leave the sign-in on the clipboard
-            status = error ?? "Saved. Tap Close Game, then start it again from the Hydralum app.";
+            status = error ?? AccountSwitch.ToAccount();
         }
         y += bh + gap;
 
-        if (Button(new Rect(x, y, bw, bh), "Close Game", button))
+        bool back = AccountSwitch.IsGuest && AccountLogin.HasUsableToken;
+        bw = (cw - gap * 2) / 3f;
+        if (Button(new Rect(x, y, bw, bh), back ? "Use My Account" : "Play as Guest", button))
         {
-            if (AccountLogin.HasUsableToken) Application.Quit();
-            else status = "Sign in first.";
+            status = back ? AccountSwitch.ToAccount()
+                : AccountSwitch.IsGuest ? "You're already playing as a guest."
+                : AccountSwitch.ToGuest();
         }
         if (Button(new Rect(x + bw + gap, y, bw, bh), "Sign Out", button))
         {
             AccountLogin.SignOut();
-            status = "Signed out. Reopen the game to go back to the guest account.";
+            status = AccountSwitch.IsGuest ? "Signed out." : "Signed out. " + AccountSwitch.ToGuest();
         }
+        if (Button(new Rect(x + (bw + gap) * 2, y, bw, bh), "Close Game", button)) Application.Quit();
         y += bh + gap;
 
         if (status.Length > 0) GUI.Label(new Rect(x, y, cw, statusHeight), status, body);

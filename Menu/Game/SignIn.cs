@@ -19,6 +19,8 @@ internal static class SignIn
     internal static string Note => Hydras ? HydraOverlay.AccountLogin.Note : MalumOverlay.AccountLogin.Note;
     private static bool Refused => Hydras ? HydraOverlay.AccountLogin.Used : MalumOverlay.AccountLogin.Used;
 
+    private static bool Switching => Hydras ? HydraOverlay.AccountSwitch.Busy : MalumOverlay.AccountSwitch.Busy;
+
     internal static void Open(string message = "")
     {
         if (Hydras) HydraOverlay.AccountPanel.Open(message);
@@ -27,6 +29,8 @@ internal static class SignIn
 
     internal static void Tick()
     {
+        if (Hydras) HydraOverlay.AccountSwitch.Tick();
+        else MalumOverlay.AccountSwitch.Tick();
         if (asked || Time.unscaledTime < nextCheck) return;
         nextCheck = Time.unscaledTime + 0.5f;
 
@@ -37,7 +41,7 @@ internal static class SignIn
 
         EOSManager.AccountLoginStatus status = DataManager.Player.Account.LoginStatus;
         bool online = Application.internetReachability != NetworkReachability.NotReachable;
-        bool open = online && (status is EOSManager.AccountLoginStatus.TempAccount or EOSManager.AccountLoginStatus.Offline);
+        bool open = online && !Switching && (status is EOSManager.AccountLoginStatus.TempAccount or EOSManager.AccountLoginStatus.Offline);
         Platform.Log.LogInfo($"Account: {status}{(open ? ", opening the sign-in window" : "")}");
         if (!open) return;
         MenuPlugin.Window.Close();

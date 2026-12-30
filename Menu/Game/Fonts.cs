@@ -176,6 +176,14 @@ internal static class Fonts
         return onChat;
     }
 
+    // The game's main menu has more than one font, so the chosen one is made as big as `its`. Malum remembers if the game stopped here.
+    internal static TMP_FontAsset ForMainMenu(string font, TMP_FontAsset its)
+    {
+        string file = FileOf(font);
+        if (game != null) Platform.ReadyForFonts(game);
+        return FontLoader.Load(file, its, 16, 3f);
+    }
+
     // Unity only reads fonts from a file
     private static string OurFile(string font)
     {
@@ -192,6 +200,7 @@ internal static class Fonts
     {
         if (Platform.FontName == font) Platform.FontName = "";
         if (Platform.ButtonFont == font) Platform.ButtonFont = "";
+        if (global::MalumMenu.MainMenuLook.ButtonFont == font) global::MalumMenu.MainMenuLook.ButtonFont = "";
         if (onButtonsName == font) onButtonsName = null;
         if (onChatName == font) onChatName = null;
         loaded.Remove(font);
@@ -201,18 +210,5 @@ internal static class Fonts
     }
 
     // The phone's file picker (App/.../setup/AddFontActivity.java). It copies the file to the Fonts folder, and tells what happened.
-    internal static bool Add()
-    {
-        try
-        {
-            var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
-            new AndroidJavaClass("dev.allofus.fusioncore.setup.AddFontActivity").CallStatic("open", player.GetStatic<AndroidJavaObject>("currentActivity"));
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Platform.LogError($"Adding a font: {ex.Message}");
-            return false;
-        }
-    }
+    internal static bool Add() => Platform.OpenPicker("AddFontActivity");
 }

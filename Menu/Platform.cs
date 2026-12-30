@@ -18,6 +18,7 @@ internal enum MenuType
     Normal, Pill, SideTabs,
     Pc = 3,                 // not drawn here: Hydra's and Malum's own windows, see OldMenus
     Neon = 4,
+    Compact = 5,
     PillTabs = SideTabs,     // its first name, still in some settings files
 }
 
@@ -25,7 +26,7 @@ internal static class Platform
 {
     internal static ManualLogSource Log;
 
-    private static ConfigEntry<float> size, textSize, floatX, floatY, pillX, pillY, stripX, stripY, neonX, neonY;
+    private static ConfigEntry<float> size, textSize, floatX, floatY, pillX, pillY, stripX, stripY, neonX, neonY, normalX, normalY, compactX, compactY;
     private static ConfigEntry<string> theme;
     private static ConfigEntry<MenuType> menuType, touchType;
     private static ConfigEntry<string> fontName;
@@ -35,9 +36,11 @@ internal static class Platform
     private static ConfigEntry<string> hudLayouts;
     private static ConfigEntry<bool> hudOn, hudOnlyPlaying, hudHideText;
     private static ConfigEntry<float> hudSize, hudOpacity;
-    private static ConfigEntry<bool> rainbow, transparent, oldClear, rounded, oldPill, dtlsDone, offDone, autoLoadDone, findLag, highRefresh, turnedOnFps, otherSize;
+    private static ConfigEntry<bool> rainbow, transparent, oldClear, rounded, oldPill, dtlsDone, offDone, autoLoadDone, highRefresh, turnedOnFps, otherSize;
     private static ConfigEntry<int> resolution, limitBefore, gameHeight;
-    private static ConfigEntry<string> nameBefore, buttonFont;
+    private static ConfigEntry<string> nameBefore, buttonFont, backColor;
+    private static ConfigEntry<float> backOpacity, floatSize, floatOpacity;
+    private static ConfigEntry<bool> outline;
     private static ConfigEntry<bool> buttonFontTrying;
     private static ConfigEntry<string>[] buttonTexts;
 
@@ -98,14 +101,22 @@ internal static class Platform
         if (oldPill.Value) { menuType.Value = MenuType.Pill; oldPill.Value = false; }
         oldClear = config.Bind("Menu", "TransparentSideTabs", true, "Not used any more, see Transparent");
         transparent = config.Bind("Menu", "Transparent", oldClear.Value, "The menu lets the game show through");
+        backColor = config.Bind("Menu", "BackgroundColor", "", "The color behind the menu: #RRGGBB, theme for the same as the menu's color, or empty for the normal dark grey");
+        backOpacity = config.Bind("Menu", "BackgroundOpacity", 0.7f, new ConfigDescription("How solid the menu is while Transparent is on (1 = nothing shows through)", new AcceptableValueRange<float>(0.2f, 1f)));
+        outline = config.Bind("Menu", "Outline", false, "A line in the menu's color around it");
+        floatSize = config.Bind("Menu", "ButtonSize", 1f, new ConfigDescription("How big the floating button is, on top of Size", new AcceptableValueRange<float>(0.6f, 1.6f)));
+        floatOpacity = config.Bind("Menu", "ButtonOpacity", 0f, new ConfigDescription("How solid the floating button is (1 = nothing shows through, 0 = follows Transparent)", new AcceptableValueRange<float>(0f, 1f)));
         offDone = config.Bind("Start", "OffByDefaultDone", false, "Move In Vents and Replay's Record were switched off once, now that they're off by default (filled in by the menu)");
         autoLoadDone = config.Bind("Start", "AutoLoadTurnedOn", false, "Malum's Auto Load on Startup was switched on once, so what you saved is back after a restart (filled in by the menu)");
-        findLag = config.Bind("Start", "FindLag", true, "Settings > Lag: times what Hydralum does on every frame");
         dtlsDone = config.Bind("Start", "ForceDtlsTurnedOn", false, "Force DTLS was switched on once, now that it's on by default (filled in by the menu)");
         pillX = config.Bind("Menu", "PillX", 0.5f, "Where the Pill Menu sits (0 = left, 1 = right)");
         pillY = config.Bind("Menu", "PillY", 1f, "Where the Pill Menu sits (0 = bottom, 1 = top)");
         stripX = config.Bind("Menu", "TabsX", 1f, "Where Side Tabs sits (0 = left, 1 = right)");
         stripY = config.Bind("Menu", "TabsY", 0.5f, "Where Side Tabs sits (0 = bottom, 1 = top)");
+        normalX = config.Bind("Menu", "NormalX", 1f, "Where the Normal Menu sits (0 = left, 1 = right)");
+        normalY = config.Bind("Menu", "NormalY", 0.5f, "Where the Normal Menu sits (0 = bottom, 1 = top)");
+        compactX = config.Bind("Menu", "CompactX", 0.85f, "Where the Compact menu sits (0 = left, 1 = right)");
+        compactY = config.Bind("Menu", "CompactY", 0.5f, "Where the Compact menu sits (0 = bottom, 1 = top)");
         neonX = config.Bind("Menu", "NeonX", 0.7f, "Where the Neon Menu sits (0 = left, 1 = right)");
         neonY = config.Bind("Menu", "NeonY", 0.5f, "Where the Neon Menu sits (0 = bottom, 1 = top)");
         floatX = config.Bind("Menu", "ButtonX", 0.02f, "Where the floating button sits (0 = left, 1 = right)");
@@ -171,11 +182,16 @@ internal static class Platform
     internal static bool Pill => Type == MenuType.Pill;
     internal static bool SideTabs => Type == MenuType.SideTabs;
     internal static bool Neon => Type == MenuType.Neon;
+    internal static bool Compact => Type == MenuType.Compact;
     internal static bool Transparent { get => transparent.Value; set => transparent.Value = value; }
+    internal static string BackColor { get => backColor.Value ?? ""; set => backColor.Value = value; }
+    internal static float BackOpacity { get => backOpacity.Value; set => backOpacity.Value = value; }
+    internal static bool Outline { get => outline.Value; set => outline.Value = value; }
+    internal static float ButtonSize { get => floatSize.Value; set => floatSize.Value = value; }
+    internal static float ButtonOpacity { get => floatOpacity.Value; set => floatOpacity.Value = value; }
     internal static bool Rounded { get => rounded.Value; set => rounded.Value = value; }
     internal static bool OffDone { get => offDone.Value; set => offDone.Value = value; }
     internal static bool AutoLoadDone { get => autoLoadDone.Value; set => autoLoadDone.Value = value; }
-    internal static bool FindLag { get => findLag.Value; set => findLag.Value = value; }
     internal static bool DtlsDone { get => dtlsDone.Value; set => dtlsDone.Value = value; }
 
     internal static Vector2 FloatingPlace
@@ -196,6 +212,18 @@ internal static class Platform
         set { neonX.Value = value.x; neonY.Value = value.y; }
     }
 
+    internal static Vector2 CompactPlace
+    {
+        get => new Vector2(Mathf.Clamp01(compactX.Value), Mathf.Clamp01(compactY.Value));
+        set { compactX.Value = value.x; compactY.Value = value.y; }
+    }
+
+    internal static Vector2 NormalPlace
+    {
+        get => new Vector2(Mathf.Clamp01(normalX.Value), Mathf.Clamp01(normalY.Value));
+        set { normalX.Value = value.x; normalY.Value = value.y; }
+    }
+
     internal static Vector2 PillPlace
     {
         get => new Vector2(Mathf.Clamp01(pillX.Value), Mathf.Clamp01(pillY.Value));
@@ -206,7 +234,15 @@ internal static class Platform
 
     // The first main menu is there. Until then the menu's pages stay away from the game: asking for a manager that
     // doesn't exist yet makes the game create an empty one.
-    internal static bool GameLoaded => gameLoaded || (gameLoaded = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == "MainMenu" || InLobbyOrGame);
+    internal static bool GameLoaded
+    {
+        get
+        {
+            if (gameLoaded || !(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == "MainMenu" || InLobbyOrGame)) return gameLoaded;
+            Log.LogInfo("The main menu is open");      // the start log ends here (Patcher/StartLog.cs)
+            return gameLoaded = true;
+        }
+    }
     private static bool gameLoaded;
 
     // A meeting or the chat is on the screen: both are full of text, which can't be told apart from a see-through menu's.
@@ -393,6 +429,22 @@ internal static class Platform
         var others = new Il2CppSystem.Collections.Generic.List<TMP_FontAsset>();
         others.Add(other);
         font.fallbackFontAssetTable = others;
+    }
+
+    // One of the app's pickers (App/.../setup). False with an app that doesn't have it.
+    internal static bool OpenPicker(string activity)
+    {
+        try
+        {
+            var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+            new AndroidJavaClass("dev.allofus.fusioncore.setup." + activity).CallStatic("open", player.GetStatic<AndroidJavaObject>("currentActivity"));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            LogError($"{activity}: {ex.Message}");
+            return false;
+        }
     }
 
     // ---- on-screen keyboard ----------------------------------------------------------------------------------

@@ -63,7 +63,7 @@ public final class ShareSignInActivity extends Activity {
     private void show(String wrong) {
         ActivityManager.AppTask game = game();
         if (game != null) {
-            Toast.makeText(this, wrong == null ? "Signed in. Restart the game to use it." : wrong, Toast.LENGTH_LONG).show();
+            Toast.makeText(this, wrong == null ? "Saved. The game signs in at the main menu." : wrong, Toast.LENGTH_LONG).show();
             game.moveToFront();
             return;
         }

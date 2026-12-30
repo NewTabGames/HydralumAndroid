@@ -95,6 +95,18 @@ internal static class Smooth
         return found;
     }
 
+    // How long the tabs may be made this frame, in milliseconds. A little more every frame that was in time, and at once
+    // the least again after one that wasn't. The rest of the frame is the game's.
+    internal const float LeastTime = 4f;
+    private const float Share = 0.4f;
+
+    internal static float TabTime(float before, float frame, float limit)
+    {
+        if (limit <= 0f) return LeastTime;
+        float usual = 1000f / limit;
+        return frame * 1000f > usual * 1.2f ? LeastTime : Math.Clamp(before + 0.5f, LeastTime, Math.Max(LeastTime, usual * Share));
+    }
+
     // ---- long frames -----------------------------------------------------------------------------------------
 
     private const float Long = 0.1f;
@@ -115,7 +127,7 @@ internal static class Smooth
             nextWrite = Time.unscaledTime + 1f;
             SessionLog.Write($"Long frame: {frame * 1000:0} ms (cleaning up memory {(cleanedFor - cleaning).TotalMilliseconds:0} ms in {count - cleanings}, "
                 + $"first use of code {(compiledFor - compiling).TotalMilliseconds:0} ms, this menu {lastMenu.TotalMilliseconds:0} ms, menu {(MenuPlugin.Window.IsOpen ? "open" : "closed")}, "
-                + $"most used: {(Lag.On ? Lag.Meter.Heaviest() : "unknown, Find Lag is off")}, {SessionLog.Place})");
+                + $"most used: {Lag.Meter.Heaviest()}, {SessionLog.Place})");
         }
         Lag.Frame(frame, (cleanedFor - cleaning).TotalMilliseconds, (compiledFor - compiling).TotalMilliseconds);
         cleaning = cleanedFor;

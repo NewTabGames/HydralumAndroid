@@ -32,14 +32,16 @@ internal static class PluginGlue
 
     // Phones have far more pixels per inch than a monitor: start Hydra larger. Runs once, and only raises
     // the scale (a scale you set yourself in Menu > UI Scale, up to Hydra's 2.0 limit, is kept).
-    private static bool scaled, wasOpen;
+    private static bool scaled;
+    private static int openFor;
 
     // Malum's Switch button puts it where Malum was, which can be partly off the screen.
     internal static void Tick()
     {
         bool open = AndroidShared.IsOpen("Hydra");
-        if (open && !wasOpen) MainUI.windowPosition = ClampOnScreen(MainUI.windowPosition, MainUI.WindowSize);
-        wasOpen = open;
+        openFor = open ? Mathf.Min(openFor + 1, 3) : 0;
+        // Twice: Hydra makes the window wider for the font when it's first drawn
+        if (openFor is 1 or 2) MainUI.windowPosition = ClampOnScreen(MainUI.windowPosition, MainUI.WindowSize);
     }
 
     internal static void AutoScaleOnce()

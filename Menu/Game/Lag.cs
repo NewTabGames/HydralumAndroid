@@ -1,5 +1,5 @@
-// Settings > Lag. Stutters are always written down. While Find Lag is on (it is by default), the things Hydra and
-// Malum do every frame are timed too; the first time, that's set up one at a time so it doesn't make lag of its own.
+// Finds out what slows the game down, for the log and the error report: stutters, and how long the things Hydra and Malum
+// do every frame take. Setting that up goes one at a time, so it doesn't make lag of its own.
 
 using System;
 using System.Collections.Generic;
@@ -25,19 +25,7 @@ internal static class Lag
     private static Queue<(string name, Func<bool> on, MethodBase method)> toTime;
     private static bool on;
 
-    internal static bool GettingReady => on && (toTime == null || toTime.Count > 0);
-
-    internal static bool On
-    {
-        get => on;
-        set
-        {
-            if (on == value) return;
-            if (!value) Platform.LogInfo("Find Lag:\n" + Report());
-            on = value;
-            if (value) Meter.Clear();
-        }
-    }
+    internal static void Start() => on = true;
 
     // ---- every frame -----------------------------------------------------------------------------------------
 
@@ -55,7 +43,7 @@ internal static class Lag
         {
             failed = true;
             on = false;
-            Platform.LogError($"The Lag page stopped: {ex}");
+            Platform.LogError($"Looking for lag stopped: {ex}");
         }
     }
 
@@ -88,7 +76,7 @@ internal static class Lag
                 typeof(M.MalumESP).Assembly == method.Module.Assembly ? malumRest : hydraRest);
             harmony.Patch(method, prefix: new HarmonyMethod(typeof(Lag), nameof(Before)) { priority = Priority.First }, finalizer: new HarmonyMethod(typeof(Lag), nameof(After)));
         }
-        catch (Exception ex) { Platform.LogError($"Find Lag can't time {name}: {ex.Message}"); }
+        catch (Exception ex) { Platform.LogError($"Lag: can't time {name}: {ex.Message}"); }
         if (toTime.Count == 0) Meter.Clear();
     }
 
@@ -120,7 +108,7 @@ internal static class Lag
             foreach (string method in methods)
             {
                 MethodBase target = type == null ? null : AccessTools.Method(type, method);
-                if (target == null || target.IsAbstract) Platform.LogError($"Find Lag: {type?.Name}.{method} isn't there");
+                if (target == null || target.IsAbstract) Platform.LogError($"Lag: {type?.Name}.{method} isn't there");
                 else if (found.All(f => f.Item3 != target)) found.Add((name, isOn, target));
             }
         }
@@ -155,7 +143,7 @@ internal static class Lag
         return found;
     }
 
-    // ---- for the page ----------------------------------------------------------------------------------------
+    // ---- for the log -----------------------------------------------------------------------------------------
 
     private static float ScreenRate => RefreshRate.Now > 0f ? RefreshRate.Now : 60f;
 
@@ -164,15 +152,13 @@ internal static class Lag
     // With Unlock FPS on. The game sets 30 itself on every phone.
     private static float Possible => M.CheatToggles.unlockFps ? 0f : Mathf.Min(M.FpsUnlocker.TargetFps, ScreenRate);
 
-    internal static string Verdict => Meter.Verdict(on, Limit, Ping, Time.unscaledTime, Possible);
+    // What it comes down to, in words
+    internal static string Verdict => Meter.Verdict(Limit, Ping, Time.unscaledTime, Possible).Replace("\n", " ");
 
     internal static int Ping
         => AmongUsClient.Instance != null && AmongUsClient.Instance.AmConnected && AmongUsClient.Instance.NetworkMode == NetworkModes.OnlineGame ? AmongUsClient.Instance.Ping : 0;
 
     // On one line, for the log
-    internal static string Uses => on ? Meter.Uses().Replace("\n", ", ") : "unknown, Find Lag is off";
+    internal static string Uses => Meter.Uses().Replace("\n", ", ");
     internal static string Causes => Meter.Causes.Count == 0 ? "none" : string.Join(", ", Meter.Causes.OrderByDescending(c => c.Value).Select(c => $"{c.Value}x {c.Key}"));
-
-    internal static string Report()
-        => $"{HydralumAndroidBrand.Name} v{HydralumAndroidBrand.Version}\n{Meter.Speed(Limit, Ping)}\n\n{Verdict}\n\nPer frame:\n{(on ? Meter.Uses() : "Find Lag was off.")}\n\nStutters:\n{Meter.StutterList(Time.unscaledTime)}";
 }

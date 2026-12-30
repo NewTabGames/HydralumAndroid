@@ -11,12 +11,17 @@ import android.util.Log;
 
 import androidx.annotation.RequiresApi;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileWriter;
+import java.io.IOException;
+import java.io.InputStreamReader;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 
 public class CrashDetector {
     public static final String TAG = "CrashDetector";
@@ -167,6 +172,7 @@ public class CrashDetector {
             writer.write(buildDeviceData(context));
             writer.write("=".repeat(50) + "\n");
             writer.write(exitInfo.toString() + "\n");
+            writer.write(dotnetSaid(exitInfo.getPid()));
             writer.write(gameLog(exitInfo.getTimestamp()));
             if (what.equals(OUT_OF_MEMORY)) return;
 
@@ -210,12 +216,49 @@ public class CrashDetector {
                 writer.write(decoded);
             } else {
                 var tombstoneDecoded = dev.allofus.fusioncore.proto.TombstoneProtos.Tombstone.parseFrom(rawBytes);
+                writer.write(crashedThread(tombstoneDecoded));
                 writer.write(tombstoneDecoded.toString());
             }
 
         } catch (Exception e) {
             Log.e(TAG, "failed to extract exit info data", e);
         }
+    }
+
+    // .NET says why it ended the game, with the code that ran, but only in the phone's log. An app can read its own part of it.
+    static String dotnetSaid(int pid) {
+        List<String> lines = new ArrayList<>();
+        try {
+            Process logcat = new ProcessBuilder("logcat", "-d", "-v", "threadtime", "-b", "main,crash", "DOTNET:V", "libc:F", "*:S").redirectErrorStream(true).start();
+            try (var reader = new BufferedReader(new InputStreamReader(logcat.getInputStream(), StandardCharsets.UTF_8))) {
+                for (String line; (line = reader.readLine()) != null; ) if (isFrom(line, pid)) lines.add(line);
+            } finally {
+                logcat.destroy();
+            }
+        } catch (IOException e) {
+            Log.w(TAG, "The phone's log could not be read", e);
+        }
+        if (lines.isEmpty()) return "";
+        // The reason is at the start, and the rest can be very long
+        return "What .NET said:\n" + String.join("\n", lines.subList(0, Math.min(lines.size(), 400))) + "\n" + "=".repeat(50) + "\n";
+    }
+
+    // "12-28 22:19:36.454 29626  5499 F libc    : ..."
+    static boolean isFrom(String line, int pid) {
+        String[] part = line.trim().split("\\s+", 4);
+        return part.length == 4 && part[2].equals(String.valueOf(pid));
+    }
+
+    /** What the thread that crashed was doing. The whole file has it too, but after thousands of lines. */
+    static String crashedThread(dev.allofus.fusioncore.proto.TombstoneProtos.Tombstone tombstone) {
+        var thread = tombstone.getThreadsMap().get(tombstone.getTid());
+        if (thread == null) return "";
+        var text = new StringBuilder("Crashed thread: " + thread.getName() + ", " + tombstone.getSignalInfo().getName() + " " + tombstone.getAbortMessage() + "\n");
+        for (var frame : thread.getCurrentBacktraceList()) {
+            text.append(String.format(java.util.Locale.ROOT, "  %08x  %s  %s (file offset %x)\n", frame.getRelPc(), frame.getFileName().replaceAll(".*/", ""),
+                    frame.getFunctionName(), frame.getFileMapOffset()));
+        }
+        return text + "=".repeat(50) + "\n";
     }
 
     private static String tryDecodeAsUtf8(byte[] bytes) {

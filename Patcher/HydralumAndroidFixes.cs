@@ -22,7 +22,7 @@ using HarmonyLib;
 
 namespace HydralumAndroidFixes;
 
-[PatcherPluginInfo("hydralum.android.fixes", "HydralumAndroidFixes", "1.1.4")]
+[PatcherPluginInfo("hydralum.android.fixes", "HydralumAndroidFixes", "1.1.5")]
 public class HydralumAndroidFixesPatcher : BasePatcher
 {
     internal static ManualLogSource Logger;
@@ -30,6 +30,7 @@ public class HydralumAndroidFixesPatcher : BasePatcher
     public override void Initialize()
     {
         Logger = Log;
+        StartLog.Begin(Log);
         PlainNumbers.Use();
         WritableHome.Ensure(Log);
         MonoModPlatform.Install(Log);

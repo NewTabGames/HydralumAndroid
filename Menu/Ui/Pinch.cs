@@ -22,6 +22,9 @@ internal sealed class Pinch
     // From the moment the fingers have clearly moved until one is lifted.
     internal bool Active { get; private set; }
 
+    // Halfway between the two.
+    internal Vector2 Middle => (lastA + lastB) / 2f;
+
     // The middle of a tap with two fingers at once, in the frame the first of them is lifted.
     internal Vector2? Tapped { get; private set; }
 

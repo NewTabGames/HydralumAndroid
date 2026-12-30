@@ -239,16 +239,8 @@ internal static class PlayerTools
         batch.FinishBatch();
     }
 
-    internal static void Eject(List<PlayerControl> who)
-    {
-        if (!NeedHost()) return;
-        if (MeetingHud.Instance == null) MeetingHud.Instance = UnityEngine.Object.Instantiate<MeetingHud>(HudManager.Instance.MeetingPrefab);
-
-        var batch = new BatchedMessage();
-        foreach (PlayerControl p in who) batch.QueueVotingComplete(Array.Empty<MeetingHud.VoterState>(), p.Data, false, false, 0);
-        batch.QueueCloseMeeting();
-        batch.FinishBatch();
-    }
+    // One after another, each with a meeting the other players know about
+    internal static void Eject(List<PlayerControl> who) => HydraMenu.Ejector.Eject(who);
 
     internal static void GiveAllTasks(List<PlayerControl> who) => SetTasks(who, Enumerable.Range(0, 255).Select(i => (byte)i).ToArray());
     internal static void ClearTasks(List<PlayerControl> who) => SetTasks(who, Array.Empty<byte>());

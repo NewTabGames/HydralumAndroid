@@ -68,6 +68,8 @@ internal static class Commands
         finally { PlayersPages.Listing = false; }
     }
 
+    internal static int TabsShown => Categories.Sum(c => c.Tabs.Count(t => t.Shown));
+
     internal static IEnumerable<Feature> Everything()
         => OnPlayers().Concat(Categories.SelectMany(c => c.Tabs.Where(t => t.Shown).SelectMany(t => In(c, t))));
 

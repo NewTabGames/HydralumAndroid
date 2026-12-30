@@ -108,23 +108,28 @@ public final class AddFontActivity extends Activity {
         int kind = (font[0] & 255) << 24 | (font[1] & 255) << 16 | (font[2] & 255) << 8 | font[3] & 255;
         String ending = kind == 0x00010000 || kind == 0x74727565 ? ".ttf" : kind == 0x4F54544F ? ".otf" : null;
         if (ending == null) return;
+        File to = save(folder, name, "Font", ending, font);
+        added.add(to.getName().substring(0, to.getName().length() - ending.length()));
+    }
+
+    /** Saves it under its own name, and never over another one: the menu may be using that. */
+    static File save(File folder, String name, String otherwise, String ending, byte[] file) throws IOException {
         String clean = name.substring(Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\')) + 1).replaceFirst("\\.[A-Za-z0-9]{1,5}$", "")
                 .replaceAll("[^\\p{L}\\p{N} _-]", " ").replaceAll("\\s+", " ").trim();
-        if (clean.isEmpty()) clean = "Font";
+        if (clean.isEmpty()) clean = otherwise;
         if (clean.length() > 40) clean = clean.substring(0, 40).trim();
-        // Never over another one: the menu may be using it
         File to = new File(folder, clean + ending);
         for (int i = 2; to.exists(); i++) to = new File(folder, clean + " " + i + ending);
-        if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("The Fonts folder can't be made");
+        if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("The folder can't be made");
         File part = new File(folder, to.getName() + ".part");
         try (FileOutputStream out = new FileOutputStream(part)) {
-            out.write(font);
+            out.write(file);
         }
         if (!part.renameTo(to)) {
             part.delete();
-            throw new IOException("The font couldn't be saved");
+            throw new IOException("It couldn't be saved");
         }
-        added.add(to.getName().substring(0, to.getName().length() - ending.length()));
+        return to;
     }
 
     private static byte[] read(InputStream in) throws IOException {

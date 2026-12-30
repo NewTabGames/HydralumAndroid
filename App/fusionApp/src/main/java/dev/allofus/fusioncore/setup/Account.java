@@ -58,10 +58,14 @@ public final class Account {
     /** null when not signed in. */
     static Saved read(File file) {
         try {
-            return file.isFile() ? parse(new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8).trim()) : null;
+            return file.isFile() ? parse(text(file), Math.min(now(), file.lastModified() / 1000)) : null;
         } catch (IOException | Refused e) {
             return null;
         }
+    }
+
+    static String text(File file) throws IOException {
+        return new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8).trim();
     }
 
     /** Takes the address of the page the player ends up on, or the sign-in itself. */
@@ -102,8 +106,8 @@ public final class Account {
     }
 
     static Saved check(String signIn) throws Refused {
-        Saved saved = parse(signIn);
-        if (!saved.works()) throw new Refused("That sign-in has already expired. Sign in again and use the new page.");
+        Saved saved = parse(signIn, now());
+        if (!saved.works()) throw new Refused("That sign-in has already expired. Sign in again and use the new page. If it's new, check your phone's clock.");
         return saved;
     }
 
@@ -126,12 +130,15 @@ public final class Account {
     }
 
     // Only what is needed to show it. Innersloth's servers check if it's real.
-    private static Saved parse(String token) throws Refused {
+    // since: when it was saved. It can't last longer than it does when it's new, whatever the phone's clock says.
+    private static Saved parse(String token, long since) throws Refused {
         String[] parts = token.split("\\.", -1);
         if (parts.length != 3) throw new Refused("That isn't a sign-in. Copy the whole address of the page you end up on.");
         try {
             JSONObject about = new JSONObject(new String(Base64.decode(parts[1], Base64.URL_SAFE | Base64.NO_WRAP), StandardCharsets.UTF_8));
-            return new Saved(about.getLong("exp"), about.optString("email"));
+            long ends = about.getLong("exp"), made = about.optLong("iat");
+            if (made > 0) ends = Math.min(ends, since + ends - made);
+            return new Saved(ends, about.optString("email"));
         } catch (JSONException | IllegalArgumentException e) {
             throw new Refused("That sign-in couldn't be read. Copy the whole address and try again.");
         }

@@ -82,6 +82,12 @@
         android:theme="@android:style/Theme.Translucent.NoTitleBar"
         android:configChanges="orientation|screenLayout|screenSize|smallestScreenSize|keyboardHidden|uiMode|density"
         android:exported="false" />
+    <!-- The menu's button for adding a picture -->
+    <activity
+        android:name="dev.allofus.fusioncore.setup.AddPictureActivity"
+        android:theme="@android:style/Theme.Translucent.NoTitleBar"
+        android:configChanges="orientation|screenLayout|screenSize|smallestScreenSize|keyboardHidden|uiMode|density"
+        android:exported="false" />
     <activity
         android:name="dev.allofus.fusioncore.BootstrapActivity"
         android:theme="@style/Theme.Material3.Dark.NoActionBar"

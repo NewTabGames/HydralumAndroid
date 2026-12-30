@@ -55,7 +55,8 @@ int dotnet_execute_assembly(const DotNetConfig& config, AuxPluginFolderList *aux
                 config.managedLibsDir.c_str()
         };
 
-        setenv("DOTNET_ReadyToRun", "0", 1);
+        // Hydralum: code that was compiled ahead is used when the app says so (BootstrapActivity.runtimeSettings)
+        setenv("DOTNET_ReadyToRun", "0", 0);
 
         uint32_t hr = -1;
         void *hostHandle = nullptr;

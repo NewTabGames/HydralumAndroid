@@ -67,9 +67,20 @@ internal sealed class RowView
             Top = y;
             whole.anchoredPosition = new Vector2(0, -y - inset);
         }
+        else if (Short) whole.anchoredPosition = new Vector2(0, -y - inset);
         Show(true);
         if (refresh) Refresh();
         return !outgrown;
+    }
+
+    // Only as wide as its text, so others can go beside it (compact window).
+    internal bool Short { get; private set; }
+    internal float Width { get; private set; }
+
+    internal void MoveTo(float x, float y)
+    {
+        Top = y;
+        whole.anchoredPosition = new Vector2(x, -y - inset);
     }
 
     internal void Show(bool show)
@@ -126,12 +137,23 @@ internal sealed class RowView
         Image back = wholeRow ? Kit.Button("Row", parent, Style.Over(Style.Page), Tap) : Kit.Box("Row", parent, Style.Over(Style.Page));
         RectTransform root = whole = back.rectTransform;
 
-        float controls = 0;                       // how much the controls take on the right
+        float controls = 0, lead = 0;             // how much the controls take on the right, and on the left
         var buttons = new List<RectTransform>();  // the ones that can move underneath
         switch (Row.Kind)
         {
             case RowKind.Switch:
                 track = Kit.Box("Track", root, Style.Control);
+                if (Style.Compact)
+                {
+                    Kit.MiddleLeft(track.rectTransform, Style.Pad, 34f, 20f);
+                    knobFace = Kit.Box("Knob", track.transform, Style.Accent);
+                    knob = knobFace.rectTransform;
+                    Kit.Round(track, 10f);
+                    Kit.Round(knobFace, 8f);
+                    Kit.TopLeft(knob, 2f, 2f, 16f, 16f);
+                    lead = 34f + 7f;
+                    break;
+                }
                 Kit.MiddleRight(track.rectTransform, Style.Pad, 46f, 24f);
                 knobFace = Kit.Box("Knob", track.transform, Style.Knob);
                 knob = knobFace.rectTransform;
@@ -144,7 +166,8 @@ internal sealed class RowView
             case RowKind.Option:
             case RowKind.Check:
                 track = Kit.Box("Tick", root, Style.Control);
-                Kit.MiddleRight(track.rectTransform, Style.Pad, 20f, 20f);
+                if (Style.Compact) Kit.MiddleLeft(track.rectTransform, Style.Pad, 20f, 20f);
+                else Kit.MiddleRight(track.rectTransform, Style.Pad, 20f, 20f);
                 var hole = Kit.Box("Hole", track.transform, Style.SolidPage);
                 Kit.Fill(hole.rectTransform, 2f, 2f, 2f, 2f);
                 fill = Kit.Box("Chosen", track.transform, Style.Accent);
@@ -153,7 +176,17 @@ internal sealed class RowView
                 Kit.Round(track, one ? 10f : 6f);
                 Kit.Round(hole, one ? 8f : 4.5f);
                 Kit.Round(fill, one ? 5f : 2.5f);
-                controls = 20f + 14f;
+                if (Style.Compact) lead = 20f + 8f; else controls = 20f + 14f;
+                break;
+
+            case RowKind.Link when Style.Compact:
+                Image stripe = Kit.Box("Fill", root, Style.DarkAccent);
+                Kit.Round(stripe, 5f);
+                Kit.Fill(stripe.rectTransform, 6f, 2f, 12f, 2f);        // clear of the scroll bar
+                var point = Kit.Label("Arrow", root, ">", Style.TextSize, Style.OnAccent);
+                Kit.MiddleLeft(point.rectTransform, Style.Pad + 4f, 12f, Style.OneLine + 4f);
+                lead = 20f;
+                controls = 16f;
                 break;
 
             case RowKind.Link:
@@ -179,9 +212,10 @@ internal sealed class RowView
                 break;
         }
 
-        float left = Style.Pad + (Row.Mark.HasValue ? 22f : 0f);
+        bool onBar = Style.Compact && Row.Kind == RowKind.Link;
+        float left = Style.Pad + lead + (Row.Mark.HasValue ? 22f : 0f);
         float wide = width - left - Style.Pad;
-        name = Kit.Label("Name", root, Row.Label, Style.TextSize, Style.Text, wrap: true, rich: Row.Rich);
+        name = Kit.Label("Name", root, Row.Label, Style.TextSize, onBar ? Style.OnAccent : Style.Text, wrap: true, rich: Row.Rich);
         if (Row.LiveLabel != null) Guard(() => name.text = shownName = Row.LiveLabel() ?? "");
         if (Row.NeedsHost)
         {
@@ -194,7 +228,7 @@ internal sealed class RowView
         bool hasValue = Row.Kind is RowKind.Link or RowKind.Text && Row.GetText != null;
         if (hasValue)
         {
-            value = Kit.Label("Value", root, "", Style.SmallSize, Row.Kind == RowKind.Text ? Style.Accent : Style.Muted, TextAlignmentOptions.Right, wrap: true, rich: Row.Rich);
+            value = Kit.Label("Value", root, "", Style.SmallSize, Row.Kind == RowKind.Text ? Style.Accent : onBar ? Style.OnAccent : Style.Muted, TextAlignmentOptions.Right, wrap: true, rich: Row.Rich);
             Guard(() => value.text = shownValue = ValueText(out _));
             valueColumn = width * (Row.Kind == RowKind.Text ? 0.5f : 0.42f) - controls;
         }
@@ -213,7 +247,7 @@ internal sealed class RowView
         float noteHeight = 0;
         if (!string.IsNullOrEmpty(Row.Note))
         {
-            note = Kit.Label("Note", root, Row.Note, Style.NoteSize, Style.Muted, wrap: true);
+            note = Kit.Label("Note", root, Row.Note, Style.NoteSize, onBar ? Style.OnAccent : Style.Muted, wrap: true);
             noteHeight = Kit.TextHeight(note, textWidth);
             text += noteHeight + 2f;
         }
@@ -226,7 +260,7 @@ internal sealed class RowView
         }
         else if (below) under = Style.ButtonHeight + 8f;
 
-        float height = Mathf.Max(Style.Row, text + under + 18f);
+        float height = Mathf.Max(Style.Row, text + under + (Style.Compact ? onBar ? 14f : 8f : 18f));
         float top = (height - text - under) / 2f;
         Kit.Across(root, y, height);
         Kit.TopLeft(name.rectTransform, left, top, nameWidth, nameHeight);
@@ -240,7 +274,7 @@ internal sealed class RowView
         {
             Image mark = Kit.Box("Mark", root, Row.Mark.Value);
             Kit.Round(mark, 6f);
-            Kit.TopLeft(mark.rectTransform, Style.Pad, (height - 12f) / 2f, 12f, 12f);
+            Kit.TopLeft(mark.rectTransform, Style.Pad + lead, (height - 12f) / 2f, 12f, 12f);
         }
 
         if (valueBelow)
@@ -253,6 +287,19 @@ internal sealed class RowView
             foreach (RectTransform button in buttons)
                 button.anchoredPosition = new Vector2(button.anchoredPosition.x, -(top + text + 8f + Style.ButtonHeight / 2f - height / 2f));
 
+        if (Style.Compact && Row.Kind == RowKind.Switch && note == null && Row.LiveLabel == null)
+        {
+            float needs = left + Kit.TextWidth(name) + 1f + hostRoom;
+            if (needs + 6f <= width)
+            {
+                Short = true;
+                Width = needs + 6f;
+                nameWidth = Kit.TextWidth(name) + 1f;
+                Kit.TopLeft(root, 0, y, Width, height);
+                Kit.TopLeft(name.rectTransform, left, top, nameWidth, nameHeight);
+                PlaceHost();
+            }
+        }
         AddLine(root);
         return height;
     }
@@ -301,6 +348,7 @@ internal sealed class RowView
 
     private static void AddLine(RectTransform root)
     {
+        if (Style.Compact) return;
         var line = Kit.Box("Line", root, Style.Line).rectTransform;
         line.anchorMin = Vector2.zero;
         line.anchorMax = new Vector2(1, 0);
@@ -312,6 +360,7 @@ internal sealed class RowView
     // Name and value on top, then  -  ----|------  +  : the bar for big changes, the buttons for exact ones.
     private float BuildSlider(RectTransform parent, float y, float width)
     {
+        if (Style.Compact) return BuildThickSlider(parent, y, width);
         const float barHeight = 42f;
         RectTransform root = whole = Kit.Box("Slider", parent, Style.Over(Style.Page)).rectTransform;
 
@@ -366,13 +415,72 @@ internal sealed class RowView
         return height;
     }
 
-    private static void MiddleStrip(RectTransform rt)
+    //  -  [====O  3.00x    ]  +   Name : one line, with the value on the bar.
+    private float BuildThickSlider(RectTransform parent, float y, float width)
+    {
+        const float step = 28f, thick = 20f, between = 6f;
+        RectTransform root = whole = Kit.Box("Slider", parent, Style.Over(Style.Page)).rectTransform;
+        float bar = (width - Style.Pad * 2) * 0.6f, room = width - Style.Pad * 2 - bar - 10f;
+        var label = Kit.Label("Name", root, Row.Label, Style.TextSize, Style.Text, wrap: true);
+        float labelHeight = Kit.TextHeight(label, room), height = Mathf.Max(40f, labelHeight + 8f);
+        Kit.TopRight(label.rectTransform, Style.Pad, (height - labelHeight) / 2f, room, labelHeight);
+
+        foreach (bool up in new[] { false, true })
+        {
+            Image button = Kit.Button(up ? "More" : "Less", root, Style.Control, () => Nudge(up ? 1 : -1));
+            Kit.TopLeft(button.rectTransform, Style.Pad + (up ? bar - step : 0), (height - step) / 2f, step, step);
+            var sign = Kit.Label("Sign", button.transform, up ? "+" : "-", 17f, Style.Text, TextAlignmentOptions.Center);
+            Kit.Fill(sign.rectTransform);
+        }
+
+        // The touch area is taller than the bar you see.
+        Image area = Kit.Box("Bar", root, new Color(0, 0, 0, 0), true);
+        valueWidth = bar - (step + between) * 2;
+        Kit.TopLeft(area.rectTransform, Style.Pad + step + between, 0, valueWidth, height);
+        Image back = Kit.Box("Back", area.transform, Style.Control);
+        Kit.Round(back, thick / 2f);
+        MiddleStrip(back.rectTransform, thick);
+        // The knob stays inside the bar, and the filled part ends under it
+        RectTransform fillArea = Kit.Rect("FillArea", area.transform);
+        MiddleStrip(fillArea, thick);
+        fillArea.offsetMin = new Vector2(thick / 2f, fillArea.offsetMin.y);
+        fillArea.offsetMax = new Vector2(-thick / 2f, fillArea.offsetMax.y);
+        fill = Kit.Box("Fill", fillArea, Style.DarkAccent);
+        Kit.Round(fill, thick / 2f);
+        fill.rectTransform.sizeDelta = new Vector2(thick, 0);
+        RectTransform handleArea = Kit.Rect("HandleArea", area.transform);
+        Kit.Fill(handleArea, thick / 2f, 0, thick / 2f, 0);
+        Image handle = Kit.Box("Handle", handleArea, Style.Accent);
+        Kit.Round(handle, thick / 2f);
+        handle.rectTransform.sizeDelta = new Vector2(thick, thick - height);
+        value = Kit.Label("Value", area.transform, "", Style.SmallSize, Style.Text, TextAlignmentOptions.Center);
+        Kit.Fill(value.rectTransform);
+
+        slider = area.gameObject.AddComponent<Slider>();
+        slider.transition = Selectable.Transition.None;
+        slider.fillRect = fill.rectTransform;
+        slider.handleRect = handle.rectTransform;
+        slider.minValue = Row.Min;
+        slider.maxValue = Row.Max;
+
+        if (!string.IsNullOrEmpty(Row.Note))
+        {
+            var note = Kit.Label("Note", root, Row.Note, Style.NoteSize, Style.Muted, wrap: true);
+            float noteHeight = Kit.TextHeight(note, width - Style.Pad * 2);
+            Kit.TopLeft(note.rectTransform, Style.Pad, height, width - Style.Pad * 2, noteHeight);
+            height += noteHeight + 6f;
+        }
+        Kit.Across(root, y, height);
+        return height;
+    }
+
+    private static void MiddleStrip(RectTransform rt, float height = 4f)
     {
         rt.anchorMin = new Vector2(0, 0.5f);
         rt.anchorMax = new Vector2(1, 0.5f);
         rt.pivot = new Vector2(0.5f, 0.5f);
         rt.anchoredPosition = Vector2.zero;
-        rt.sizeDelta = new Vector2(0, 4f);
+        rt.sizeDelta = new Vector2(0, height);
     }
 
     private void AddStep(RectTransform root, string sign, float edge, float top, bool up)
@@ -417,11 +525,33 @@ internal sealed class RowView
     // Every frame while the page is open: the slider follows your finger without waiting for the next refresh.
     internal void PollSlider()
     {
-        if (slider == null || failed || slider.value == sliderShown) return;
+        if (slider == null || failed || waits || slider.value == sliderShown) return;
         float moved = slider.value;
         sliderShown = moved;
         Guard(() => SetNumber(moved));
         ShowNumber(keepHandle: true);
+    }
+
+    // A finger is on it, but it may still turn out to be scrolling the page: nothing changes until that's known.
+    private bool waits;
+
+    internal RectTransform Bar => slider != null ? (RectTransform)slider.transform : null;
+
+    internal void Wait() => waits = true;
+
+    // The finger is scrolling: this one stays as it was, and doesn't follow it until it's lifted.
+    internal void StayPut()
+    {
+        waits = false;
+        if (slider == null) return;
+        slider.interactable = false;
+        slider.SetValueWithoutNotify(sliderShown);
+    }
+
+    internal void Free()
+    {
+        waits = false;
+        if (slider != null) slider.interactable = true;
     }
 
     private void ShowNumber(bool keepHandle)
@@ -491,7 +621,7 @@ internal sealed class RowView
     internal void Refresh()
     {
         if (failed || dropped) return;
-        if (slider != null) { ShowNumber(keepHandle: false); return; }
+        if (slider != null) { if (!waits) ShowNumber(keepHandle: false); return; }
 
         if (Row.GetBool != null)
         {
@@ -506,9 +636,16 @@ internal sealed class RowView
                 if (shownOn != on)
                 {
                     shownOn = on;
+                    if (Style.Compact)
+                    {
+                        Kit.Paint(track, on ? Style.DarkAccent : Style.Control);
+                        knob.anchoredPosition = new Vector2(on ? 16f : 2f, -2f);
+                        return;
+                    }
                     Kit.Paint(track, on ? Style.Accent : Style.Control);
                     knob.anchoredPosition = new Vector2(on ? 25f : 3f, -3f);
                 }
+                if (Style.Compact) return;
                 bool dark = on && Theme.DarkKnobs;
                 if (dark != darkKnob) { darkKnob = dark; knobFace.color = dark ? Style.SolidRail : Style.Knob; }
             });

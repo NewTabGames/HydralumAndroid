@@ -24,6 +24,7 @@ internal static class LooksChatPages
     internal static Category Make() => new("Looks & Chat",
         new Page("Outfits", Outfits, () => $"{outfitsVersion} {PlayerTools.State()} {Cheats.colorSniper}"),
         ChatTab,
+        AiPages.Tab,
         new Page("Chat Settings", ChatSettings),
         CommandPages.CommandsTab(),
         LogPages.ChatLogTab());

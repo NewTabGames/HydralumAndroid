@@ -5,6 +5,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.Parcel;
@@ -15,8 +17,18 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * The same sign-in as Account, but from microG, an app the player signs in to Google with once. It gives a new one
@@ -36,15 +48,26 @@ public final class MicroG {
     /** How long a sign-in should still last when the game starts, and when it's renewed while playing. */
     static final long FRESH = 50, LOW = 15;
 
+    /** LOGIN: the player has to sign in to Google again, in microG. INTERNET: it can work later without doing anything. */
+    enum Problem {NONE, LOGIN, INTERNET, OTHER}
+
     /** One of: the sign-in, a window of microG's that asks the player something, or what went wrong. */
-    record Answer(String signIn, Intent ask, String wrong) {
-        static Answer wrong(String why) {
-            return new Answer(null, null, why);
+    record Answer(String signIn, Intent ask, String wrong, Problem problem) {
+        static Answer wrong(String why, Problem problem) {
+            return new Answer(null, null, why, problem);
         }
     }
 
+    // microG waits for Google without a limit, so this has one. Milliseconds.
+    static long limit = 20_000;
+    // Those that never got an answer are still waiting
+    private static final Semaphore ROOM = new Semaphore(4);
+    private static final int MOST_LINES = 80;
+    private static final Object LOG = new Object();
+
     private static volatile String wrong;
-    private static Thread keeper;
+    private static volatile Problem problem = Problem.NONE;
+    private static final AtomicBoolean keeping = new AtomicBoolean();
 
     private MicroG() {
     }
@@ -82,11 +105,13 @@ public final class MicroG {
 
     static void use(Context context, String account) throws IOException {
         wrong = null;
+        problem = Problem.NONE;
         Files.write(file(context).toPath(), account.getBytes(StandardCharsets.UTF_8));
     }
 
     static void forget(Context context) {
         wrong = null;
+        problem = Problem.NONE;
         file(context).delete();
     }
 
@@ -95,11 +120,93 @@ public final class MicroG {
         return wrong;
     }
 
+    static Problem problem() {
+        return problem;
+    }
+
+    /** What happened with the sign-in, for the reports. Next to it: Menu/Game/Errors.cs reads it too. */
+    static File log(Context context) {
+        return new File(context.getNoBackupFilesDir(), "hydralum-sign-in-log.txt");
+    }
+
+    // Never the sign-in or the account's name
+    static void note(Context context, String what) {
+        Log.i(TAG, what);
+        synchronized (LOG) {
+            try {
+                File file = log(context);
+                List<String> lines = file.isFile() ? new ArrayList<>(Files.readAllLines(file.toPath(), StandardCharsets.UTF_8)) : new ArrayList<>();
+                // It tries every minute: the same again is only the last one's new time
+                if (!lines.isEmpty() && lines.get(lines.size() - 1).endsWith("  " + what)) {
+                    if (lines.size() > 1 && lines.get(lines.size() - 2).endsWith("  " + what)) lines.remove(lines.size() - 1);
+                }
+                lines.add(new SimpleDateFormat("MMM d HH:mm:ss", Locale.ROOT).format(new Date()) + "  " + what);
+                if (lines.size() > MOST_LINES) lines = lines.subList(lines.size() - MOST_LINES, lines.size());
+                Files.write(file.toPath(), lines, StandardCharsets.UTF_8);
+            } catch (IOException | RuntimeException e) {
+                Log.w(TAG, "The sign-in log could not be written: " + e.getClass().getSimpleName());
+            }
+        }
+    }
+
+    private static boolean online(Context context) {
+        try {
+            ConnectivityManager internet = context.getSystemService(ConnectivityManager.class);
+            NetworkCapabilities about = internet.getNetworkCapabilities(internet.getActiveNetwork());
+            return about != null && about.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        } catch (RuntimeException e) {
+            return true;        // can't tell
+        }
+    }
+
+    // microG says NetworkError for nearly everything
+    private static Answer noAnswer(Context context, boolean late) {
+        if (!online(context)) return Answer.wrong("You're offline.", Problem.INTERNET);
+        return late ? Answer.wrong("Google took too long to answer.", Problem.INTERNET)
+                : Answer.wrong("microG's Google login may have expired.", Problem.LOGIN);
+    }
+
     /** Waits for microG and the internet, so never on the main thread. */
     static Answer ask(Context context, String account) {
+        return ask(context, account, null);
+    }
+
+    /** old: one it shouldn't give again, or null. */
+    private static Answer ask(Context context, String account, String old) {
         String app = app(context);
-        if (app == null) return Answer.wrong("microG isn't installed.");
+        if (app == null) return Answer.wrong("microG isn't installed.", Problem.OTHER);
         Context all = context.getApplicationContext();
+        if (!ROOM.tryAcquire()) {
+            note(all, "Not asked: the last ones are still waiting for microG");
+            return noAnswer(all, true);
+        }
+        FutureTask<Answer> work = new FutureTask<>(() -> askNow(all, app, account, old));
+        Thread one = new Thread(() -> {
+            try {
+                work.run();
+            } finally {
+                ROOM.release();
+            }
+        }, "hydralum-microg");
+        one.setDaemon(true);
+        one.start();
+        try {
+            return work.get(limit, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            work.cancel(true);
+            note(all, "No answer after " + limit / 1000 + " s" + (online(all) ? "" : ", offline"));
+            return noAnswer(all, true);
+        } catch (InterruptedException e) {
+            work.cancel(true);
+            Thread.currentThread().interrupt();
+            return Answer.wrong("microG didn't answer.", Problem.OTHER);
+        } catch (ExecutionException e) {
+            note(all, "Asking microG failed: " + e.getCause().getClass().getSimpleName());
+            return Answer.wrong("microG didn't answer.", Problem.OTHER);
+        }
+    }
+
+    private static Answer askNow(Context all, String app, String account, String old) {
         CompletableFuture<IBinder> found = new CompletableFuture<>();
         ServiceConnection connection = new ServiceConnection() {
             @Override
@@ -118,8 +225,12 @@ public final class MicroG {
         };
         try {
             Intent service = new Intent().setComponent(new ComponentName(app, "com.google.android.gms.auth.GetToken"));
-            if (!all.bindService(service, connection, Context.BIND_AUTO_CREATE)) return Answer.wrong("microG didn't answer.");
+            if (!all.bindService(service, connection, Context.BIND_AUTO_CREATE)) {
+                note(all, "microG's service couldn't be opened");
+                return Answer.wrong("microG didn't answer.", Problem.OTHER);
+            }
             IBinder microG = found.get(10, TimeUnit.SECONDS);
+            if (old != null) call(microG, CLEAR, all, old, null);
             Answer answer = get(microG, all, account);
             // microG keeps them for an hour, so this one can be almost over
             if (answer.signIn != null && !lasts(answer.signIn, FRESH)) {
@@ -129,10 +240,10 @@ public final class MicroG {
             return answer;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return Answer.wrong("microG didn't answer.");
+            return Answer.wrong("microG didn't answer.", Problem.OTHER);
         } catch (Exception e) {
-            Log.w(TAG, "No answer: " + e.getClass().getSimpleName());
-            return Answer.wrong("microG didn't answer.");
+            note(all, "microG didn't answer: " + e.getClass().getSimpleName());
+            return Answer.wrong("microG didn't answer.", Problem.OTHER);
         } finally {
             try {
                 all.unbindService(connection);
@@ -151,15 +262,21 @@ public final class MicroG {
 
     private static Answer get(IBinder microG, Context context, String account) throws RemoteException {
         Bundle said = call(microG, GET, context, account, FOR_THE_GAME);
-        if (said == null) return Answer.wrong("microG didn't answer.");
+        if (said == null) {
+            note(context, "microG gave an empty answer");
+            return Answer.wrong("microG didn't answer.", Problem.OTHER);
+        }
         String signIn = said.getString("authtoken");
-        if (signIn != null && !signIn.isEmpty()) return new Answer(signIn, null, null);
+        if (signIn != null && !signIn.isEmpty()) return new Answer(signIn, null, null, Problem.NONE);
         said.setClassLoader(Intent.class.getClassLoader());
         Intent ask = said.getParcelable("userRecoveryIntent");
-        if (ask != null) return new Answer(null, ask, "microG needs your permission.");
+        if (ask != null) {
+            note(context, "microG wants to ask for permission");
+            return new Answer(null, ask, "microG needs your permission.", Problem.OTHER);
+        }
         String error = String.valueOf(said.getString("Error"));
-        Log.w(TAG, "Refused: " + error);
-        return Answer.wrong(error.equals("NetworkError") ? "microG couldn't reach Google, or isn't signed in to that account." : "microG said no (" + error + ").");
+        note(context, "microG said no: " + error + (online(context) ? "" : ", offline"));
+        return error.equals("NetworkError") || error.equals("BadAuthentication") ? noAnswer(context, false) : Answer.wrong("microG said no (" + error + ").", Problem.OTHER);
     }
 
     // text: the account's name, or the sign-in to clear
@@ -191,25 +308,59 @@ public final class MicroG {
         File file = Account.file(context);
         Account.Saved saved = Account.read(file);
         if (saved != null && saved.minutes() >= minutes) return true;
-        Answer answer = ask(context, account);
+        return replace(context, account, file);
+    }
+
+    // microG goes by the phone's clock too, so it could give the same one again
+    private static boolean replace(Context context, String account, File file) {
+        String old = null;
+        try {
+            if (file.isFile()) old = Account.text(file);
+        } catch (IOException ignored) {
+        }
+        Answer answer = ask(context, account, old == null || old.isEmpty() ? null : old);
         if (!account.equals(account(context))) return true;     // signed out meanwhile
         String why = answer.wrong;
+        Problem what = answer.problem;
         if (answer.signIn != null) {
             try {
-                Log.i(TAG, "Renewed, lasts " + Account.save(file, answer.signIn).minutes() + " min");
+                note(context, "Renewed, lasts " + Account.save(file, answer.signIn).minutes() + " min");
             } catch (IOException | Account.Refused e) {
-                why = "microG's sign-in couldn't be used.";
+                why = "microG's sign-in couldn't be used. Check your phone's clock.";
+                what = Problem.OTHER;
+                note(context, "What microG gave couldn't be used: " + e.getClass().getSimpleName());
             }
         }
         wrong = why;
+        problem = what;
         return why == null;
     }
 
-    /** From when the game starts until it's closed. */
-    public static synchronized void keepSignedIn(Context context) {
-        if (keeper != null) return;
+    /** The game calls this when its sign-in was refused although it looked fine. */
+    public static void refused(Context context, String signIn) {
         Context all = context.getApplicationContext();
-        keeper = new Thread(() -> {
+        Thread one = new Thread(() -> replaceRefused(all, signIn), "hydralum-sign-in-refused");
+        one.setDaemon(true);
+        one.start();
+    }
+
+    private static synchronized void replaceRefused(Context context, String signIn) {
+        String account = account(context);
+        File file = Account.file(context);
+        try {
+            if (account == null || !file.isFile() || !Account.text(file).equals(signIn)) return;     // there's a newer one already
+        } catch (IOException e) {
+            return;
+        }
+        note(context, "The game's sign-in was refused, getting a new one");
+        replace(context, account, file);
+    }
+
+    /** From when the game starts until it's closed. */
+    public static void keepSignedIn(Context context) {
+        if (!keeping.compareAndSet(false, true)) return;     // no lock: the game waits for this, and a renewal can take long
+        Context all = context.getApplicationContext();
+        Thread keeper = new Thread(() -> {
             try {
                 while (true) {
                     TimeUnit.MINUTES.sleep(renew(all, LOW) ? 1 : 5);

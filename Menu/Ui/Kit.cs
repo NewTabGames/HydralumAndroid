@@ -52,7 +52,7 @@ internal static class Kit
     internal static void Paint(Graphic graphic, Color color, bool isNew = false)
     {
         if (!isNew) Theme.Drop(graphic);
-        if (color.r < 0f) Theme.Add(graphic, color.a);
+        if (color.r < 0f) Theme.Add(graphic, color.a, dark: color.r < -1.5f);
         else graphic.color = color;
     }
 
@@ -113,6 +113,14 @@ internal static class Kit
         rt.sizeDelta = new Vector2(width, height);
     }
 
+    // Fixed size, halfway down the parent's left edge.
+    internal static void MiddleLeft(RectTransform rt, float x, float width, float height)
+    {
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0, 0.5f);
+        rt.anchoredPosition = new Vector2(x, 0);
+        rt.sizeDelta = new Vector2(width, height);
+    }
+
     // Fixed size, halfway down the parent's right edge.
     internal static void MiddleRight(RectTransform rt, float x, float width, float height)
     {
@@ -151,9 +159,9 @@ internal static class Kit
     }
 
     // A thin line around the inside of a box, in the accent colour.
-    internal static void Outline(RectTransform around, float width, float radius)
+    internal static void Outline(RectTransform around, float width, float radius, bool round = false)
     {
-        if (!Style.Rounded)
+        if (!Style.Rounded && !round)
         {
             RectTransform lines = Rect("Border", around);
             Fill(lines);

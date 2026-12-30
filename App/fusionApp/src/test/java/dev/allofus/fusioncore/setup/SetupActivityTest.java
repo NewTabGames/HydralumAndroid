@@ -357,6 +357,11 @@ public class SetupActivityTest {
         Files.createDirectories(bepInEx.toPath());
         Files.writeString(new File(bepInEx, "LogOutput.log").toPath(), "Error loading [Hydra 2.3.0]: something eyJhbGciOiJIUzI1.eyJzdWIiOiIx.abc\n");
         Files.writeString(new File(bepInEx, "LogOutput.previous.log").toPath(), "the round before eyJhbGciOiJIUzI1.eyJzdWIiOiIx.abc\n");
+        Files.writeString(new File(bepInEx.getParentFile().getParentFile(), "exit_info_5.txt").toPath(), "What happened: this" + "x".repeat(3 << 20) + "the end of it");
+        dev.allofus.fusioncore.tools.StartLog.begin(app, "the start before");
+        dev.allofus.fusioncore.tools.StartLog.failed("Unpacking", new IllegalStateException("no room"));
+        dev.allofus.fusioncore.tools.StartLog.begin(app, "this start");
+        dev.allofus.fusioncore.tools.StartLog.step("Opening the game");
         open();
         has("Hydra 2.3.0 didn't load");
         tap("Share Report");
@@ -367,7 +372,7 @@ public class SetupActivityTest {
         Intent send = sent.getParcelableExtra(Intent.EXTRA_INTENT);
         assertEquals("content", ((android.net.Uri) send.getParcelableExtra(Intent.EXTRA_STREAM)).getScheme());
         String text = Files.readString(new File(app.getCacheDir(), "report/hydralum-report.txt").toPath());
-        assertTrue(text, text.contains("Pixel 9") && text.contains(" MB memory, ") && text.contains("Error loading [Hydra 2.3.0]") && text.contains("the round before") && !text.contains("eyJ"));
+        assertTrue(text, text.contains("Pixel 9") && text.contains(" MB memory, ") && text.contains("Error loading [Hydra 2.3.0]") && text.contains("the round before") && text.contains("What happened: this") && !text.contains("the end of it") && text.contains("this start") && text.contains(" s  Opening the game") && text.contains("the start before") && text.contains("FAILED: Unpacking") && text.contains("IllegalStateException: no room") && !text.contains("eyJ"));
     }
 
     @Test public void troubleIsExplained() throws Exception {
@@ -872,11 +877,146 @@ public class SetupActivityTest {
         ask.putParcelable("userRecoveryIntent", new Intent("microg.ask"));
         fake.next.add(ask);
         assertEquals("microg.ask", away(() -> MicroG.ask(app, "me@example.com")).ask().getAction());
-        fake.gives("Error", "NetworkError").gives("Error", "BadAuthentication");
-        assertTrue(away(() -> MicroG.ask(app, "me@example.com")).wrong().contains("couldn't reach Google"));
-        assertTrue(away(() -> MicroG.ask(app, "me@example.com")).wrong().contains("BadAuthentication"));
+        for (String error : new String[]{"NetworkError", "BadAuthentication"}) {
+            online(false);
+            fake.gives("Error", error).gives("Error", error);
+            var offline = away(() -> MicroG.ask(app, "me@example.com"));
+            assertEquals(MicroG.Problem.INTERNET, offline.problem());
+            assertEquals("You're offline.", offline.wrong());
+            online(true);
+            var login = away(() -> MicroG.ask(app, "me@example.com"));
+            assertEquals(MicroG.Problem.LOGIN, login.problem());
+            assertTrue(login.wrong().contains("may have expired"));
+        }
+        fake.gives("Error", "ServiceDisabled");
+        assertTrue(away(() -> MicroG.ask(app, "me@example.com")).wrong().contains("ServiceDisabled"));
         // It breaks
         assertTrue(away(() -> MicroG.ask(app, "me@example.com")).wrong().contains("didn't answer"));
+    }
+    private void online(boolean on) {
+        var net = app.getSystemService(android.net.ConnectivityManager.class);
+        var about = org.robolectric.shadows.ShadowNetworkCapabilities.newInstance();
+        if (on) for (int can : new int[]{android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET, android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED}) shadowOf(about).addCapability(can);
+        shadowOf(net).setNetworkCapabilities(net.getActiveNetwork(), about);
+    }
+    private String signInLog() throws IOException { return Files.readString(MicroG.log(app).toPath()); }
+    @Test public void microGThatNeverAnswersHoldsNothingUp() throws Exception {
+        online(true);
+        FakeMicroG fake = microG("app.morphe.android.gms");
+        MicroG.use(app, "me@example.com");
+        var never = new java.util.concurrent.CountDownLatch(1);
+        fake.whenAsked = () -> { while (never.getCount() > 0) try { never.await(); } catch (InterruptedException ignored) { } };     // like the real one, it can't be interrupted
+        long before = MicroG.limit;
+        MicroG.limit = 300;
+        try {
+            for (int i = 0; i < 6; i++) {
+                assertFalse(away(() -> MicroG.renew(app, MicroG.LOW)));
+                assertEquals("Google took too long to answer.", MicroG.wrong());
+                assertEquals(MicroG.Problem.INTERNET, MicroG.problem());
+            }
+            assertEquals("no more than these wait at once", 4, fake.asked.size());
+            assertTrue(signInLog(), signInLog().contains("No answer after") && signInLog().contains("still waiting"));
+            // The game's start goes on while a renewal is still waiting
+            MicroG.limit = 3000;
+            Thread first = MicroG.prepare(app);
+            long began = System.nanoTime();
+            MicroG.keepSignedIn(app);
+            assertTrue((System.nanoTime() - began) / 1_000_000 < 1000);
+            // And once microG answers, it works again
+            fake.whenAsked = () -> { };
+            String good = token(58, "");
+            for (int i = 0; i < 6; i++) fake.gives("authtoken", good);
+            never.countDown();
+            until(() -> !first.isAlive());
+            until(() -> away(() -> MicroG.renew(app, MicroG.LOW)));
+            assertEquals(good, saved());
+            assertNull(MicroG.wrong());
+        } finally {
+            never.countDown();
+            MicroG.limit = before;
+        }
+    }
+    @Test public void theSignInLogStaysShortAndPrivate() throws Exception {
+        online(true);
+        String good = token(58, ",\"email\":\"me@example.com\"");
+        FakeMicroG fake = microG("app.morphe.android.gms");
+        MicroG.use(app, "me@example.com");
+        for (int i = 0; i < 5; i++) {
+            fake.gives("Error", "NetworkError");
+            assertFalse(away(() -> MicroG.renew(app, MicroG.LOW)));
+        }
+        assertEquals("the same again and again is its first and last time", 2, Files.readAllLines(MicroG.log(app).toPath()).size());
+        fake.gives("authtoken", good);
+        assertTrue(away(() -> MicroG.renew(app, MicroG.LOW)));
+        assertTrue(signInLog(), signInLog().contains("NetworkError") && signInLog().contains("Renewed, lasts 5"));
+        assertFalse(signInLog().contains("me@example.com") || signInLog().contains(good) || signInLog().contains(good.split("\\.")[1]));
+        for (int i = 0; i < 200; i++) MicroG.note(app, "line " + i);
+        assertEquals(80, Files.readAllLines(MicroG.log(app).toPath()).size());
+        assertTrue(signInLog().endsWith("line 199" + System.lineSeparator()));
+    }
+    @Test public void anExpiredGoogleLoginCanBeFixed() throws Exception {
+        online(true);
+        String good = token(58, ",\"email\":\"me@example.com\"");
+        FakeMicroG fake = microG("app.morphe.android.gms");
+        MicroG.use(app, "me@example.com");
+        fake.gives("Error", "NetworkError");
+        assertFalse(away(() -> MicroG.renew(app, MicroG.LOW)));
+        // Goes straight to it, without asking for the account
+        var screen = Robolectric.buildActivity(MicroGActivity.class).setup();
+        var one = screen.get();
+        for (boolean fixed : new boolean[]{false, true}) {
+            var tell = (android.app.AlertDialog) org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            assertTrue(tell.isShowing());
+            assertNotNull(find(tell.getWindow().getDecorView(), "sign in to me@example.com"));
+            picture(tell.getWindow().getDecorView(), fixed ? "33-microg-fix-again" : "33-microg-fix");
+            noCut(tell.getWindow().getDecorView());
+            tell.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
+            shadowOf(Looper.getMainLooper()).idle();
+            assertFalse(one.isFinishing());
+            Intent login = shadowOf(one).getNextStartedActivity();
+            assertEquals("app.morphe.android.gms/org.microg.gms.auth.login.LoginActivity", login.getComponent().getPackageName() + "/" + login.getComponent().getClassName());
+            assertEquals(new android.accounts.Account("me@example.com", "app.morphe"), login.getParcelableExtra("re_auth_account"));
+            if (fixed) fake.gives("authtoken", good);
+            else fake.gives("Error", "NetworkError");
+            int before = fake.asked.size();
+            screen.pause().stop();
+            assertEquals("only after coming back", before, fake.asked.size());
+            screen.restart().start().resume();
+            until(() -> fixed ? one.isFinishing() : org.robolectric.shadows.ShadowDialog.getLatestDialog() != tell && find(org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView(), "sign in to me@example.com") != null);
+        }
+        assertEquals(good, saved());
+        assertNull(MicroG.wrong());
+        assertEquals(MicroG.Problem.NONE, MicroG.problem());
+    }
+    @Test public void otherAccountPicksOne() throws Exception {
+        online(true);
+        FakeMicroG fake = microG("app.morphe.android.gms").gives("Error", "NetworkError");
+        MicroG.use(app, "me@example.com");
+        assertFalse(away(() -> MicroG.renew(app, MicroG.LOW)));
+        var one = Robolectric.buildActivity(MicroGActivity.class).setup().get();
+        ((android.app.AlertDialog) org.robolectric.shadows.ShadowDialog.getLatestDialog()).getButton(android.content.DialogInterface.BUTTON_NEUTRAL).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertFalse(one.isFinishing());
+        var pick = shadowOf(one).getNextStartedActivityForResult();
+        shadowOf(one).receiveResult(pick.intent, android.app.Activity.RESULT_CANCELED, null);
+        assertTrue(one.isFinishing());
+        assertEquals("me@example.com", MicroG.account(app));
+        assertEquals(1, fake.asked.size());
+    }
+    @Test public void signingInCanBeCancelled() throws Exception {
+        FakeMicroG fake = microG("app.morphe.android.gms").gives("authtoken", token(58, ""));
+        var answer = new java.util.concurrent.CountDownLatch(1);
+        fake.whenAsked = () -> { try { answer.await(); } catch (InterruptedException e) { throw new IllegalStateException(e); } };
+        var one = Robolectric.buildActivity(MicroGActivity.class).setup().get();
+        shadowOf(one).receiveResult(shadowOf(one).getNextStartedActivityForResult().intent, android.app.Activity.RESULT_OK, new Intent().putExtra(android.accounts.AccountManager.KEY_ACCOUNT_NAME, "me@example.com"));
+        until(() -> !fake.asked.isEmpty());
+        ((android.app.AlertDialog) org.robolectric.shadows.ShadowDialog.getLatestDialog()).getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertTrue(one.isFinishing());
+        answer.countDown();
+        for (int i = 0; i < 30; i++) { Thread.sleep(10); shadowOf(Looper.getMainLooper()).idle(); }
+        assertNull(MicroG.account(app));
+        assertFalse(Account.file(app).exists());
     }
     @Test public void microGRenewsOnlyWhenNeeded() throws Exception {
         FakeMicroG fake = microG("app.morphe.android.gms");
@@ -891,6 +1031,7 @@ public class SetupActivityTest {
         fake.gives("authtoken", good);
         assertTrue(away(() -> MicroG.renew(app, MicroG.FRESH)));
         assertEquals(good, saved());
+        assertEquals("never the same one again", List.of("clear " + mid, "get me@example.com"), fake.asked);
         // What still works stays when renewing fails
         Account.save(Account.file(app), low);
         for (String bad : new String[]{"broken", token(-5, "")}) {
@@ -904,6 +1045,53 @@ public class SetupActivityTest {
         fake.gives("authtoken", good).whenAsked = () -> MicroG.forget(app);
         assertTrue(away(() -> MicroG.renew(app, MicroG.FRESH)));
         assertFalse(Account.file(app).exists());
+    }
+    // The phone's clock is an hour behind: a sign-in that's over seems to have most of its time left
+    private static String behind(long left, long clock) {
+        long ends = System.currentTimeMillis() / 1000 + (left + clock) * 60 + 5;
+        String about = "{\"iat\":" + (ends - 3600) + ",\"exp\":" + ends + ",\"email\":\"me@example.com\"}";
+        return "h." + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(about.getBytes(java.nio.charset.StandardCharsets.UTF_8)) + ".s";
+    }
+    @Test public void aWrongClockDoesNotKeepAnOldSignIn() throws Exception {
+        FakeMicroG fake = microG("app.morphe.android.gms");
+        MicroG.use(app, "me@example.com");
+        File file = Account.file(app);
+        String over = behind(-9, 61), fresh = behind(60, 61);
+        Account.save(file, over);
+        assertTrue(file.setLastModified(System.currentTimeMillis() - 69 * 60_000));
+        assertTrue("minutes " + Account.read(file).minutes(), Account.read(file).minutes() < 0);
+        assertFalse(Account.read(file).works());
+        fake.gives("authtoken", fresh);
+        assertTrue(away(() -> MicroG.renew(app, MicroG.FRESH)));
+        assertEquals(fresh, saved());
+        assertEquals(List.of("clear " + over, "get me@example.com"), fake.asked);
+        long left = Account.read(file).minutes();
+        assertTrue("minutes " + left, left >= 58 && left <= 60);
+        // The clock was moved back after it was saved
+        assertTrue(file.setLastModified(System.currentTimeMillis() + 3_600_000));
+        left = Account.read(file).minutes();
+        assertTrue("minutes " + left, left >= 58 && left <= 60);
+        // A right clock changes nothing
+        String normal = behind(30, 0);
+        Account.save(file, normal);
+        assertEquals(30, Account.read(file).minutes());
+    }
+    @Test public void aRefusedSignInIsReplaced() throws Exception {
+        String old = token(52, ""), good = token(58, "");
+        Account.save(Account.file(app), old);
+        MicroG.refused(app, old);
+        Thread.sleep(200);
+        assertEquals("microG isn't in use", old, saved());
+        FakeMicroG fake = microG("app.morphe.android.gms").gives("authtoken", good);
+        MicroG.use(app, "me@example.com");
+        MicroG.refused(app, old);
+        until(() -> good.equals(saved()));
+        assertEquals(List.of("clear " + old, "get me@example.com"), fake.asked);
+        // It was already replaced
+        MicroG.refused(app, old);
+        Thread.sleep(200);
+        assertEquals(2, fake.asked.size());
+        assertEquals(good, saved());
     }
     @Test public void theGameOnlyWaitsForMicroGWhenItHasTo() throws Exception {
         FakeMicroG fake = microG("app.morphe.android.gms");
@@ -957,7 +1145,7 @@ public class SetupActivityTest {
         until(() -> { var next = shadowOf(one).getNextStartedActivityForResult(); if (next != null) asks[0] = next.intent; return asks[0] != null; });
         assertEquals("microg.ask", asks[0].getAction());
         assertNull(MicroG.account(app));
-        shadowOf(one).receiveResult(asks[0], android.app.Activity.RESULT_OK, null);
+        shadowOf(one).receiveResult(asks[0], android.app.Activity.RESULT_CANCELED, null);      // what microG says after Allow
         until(one::isFinishing);
         assertEquals(good, saved());
         assertEquals("me@example.com", MicroG.account(app));
@@ -990,16 +1178,17 @@ public class SetupActivityTest {
         until(() -> find("Signed in. It renews by itself.") != null);
         settle();
         assertEquals(good, saved());
-        assertEquals(1, fake.asked.size());
+        assertEquals("one clear, one get", 2, fake.asked.size());
         // It can't: says so, once, and the game can still be started
         Files.writeString(Account.file(app).toPath(), token(-5, ""));
-        fake.gives("Error", "BadAuthentication");
+        online(true);
+        fake.gives("Error", "NetworkError");
         back();
-        until(() -> find("BadAuthentication") != null);
+        until(() -> find("may have expired") != null);
         settle();
         has("Sign in again for free chat.", "Sign In", "Start Among Us");
         shot("32-microg-could-not-renew");
-        assertEquals(2, fake.asked.size());
+        assertEquals("only once more", 4, fake.asked.size());
     }
     @Test public void microGCancelledChangesNothing() throws Exception {
         microG("app.morphe.android.gms");
