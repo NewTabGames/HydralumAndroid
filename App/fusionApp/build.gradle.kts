@@ -65,7 +65,11 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
-            all { it.maxHeapSize = "2g"; it.maxParallelForks = 3; it.systemProperty("shots", layout.buildDirectory.dir("shots").get().asFile.path) }
+            all {
+                val shots = layout.buildDirectory.dir("shots").get().asFile
+                it.maxHeapSize = "2g"; it.maxParallelForks = 3; it.systemProperty("shots", shots.path)
+                it.doFirst { shots.mkdirs() }
+            }
         }
     }
 
